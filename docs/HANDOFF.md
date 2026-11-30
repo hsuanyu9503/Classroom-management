@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：第一個 commit 只有文件與 `.gitignore`，尚未有程式。
+- 儲存庫 `hsuanyu9503/Classroom-management`：`main` `28a93b8` 只有文件；**M0 骨架**在 `claude/m0-scaffold`（[PR #1](https://github.com/hsuanyu9503/Classroom-management/pull/1)，實作 commit `9a10a45`），等待負責人確認與合併。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -12,7 +12,7 @@
 - W1 範圍已決定（D-11）。W1-A 可開始實作（M0～M6 依 W1-A 範圍）。
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
-- 下一步：討論 Q-18（課堂工具）、Q-06（其他舊功能）；W1-A 可開工。討論前可以先做 M0 骨架。
+- 下一步：負責人確認並合併 M0 → M1（seed＋`firestore.rules`＋Rules 測試，L3）。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -94,7 +94,7 @@
 
 | 步驟 | 內容 | 風險 | 完成條件（SPEC §5） |
 |---|---|---|---|
-| M0 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
+| M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
 | M1 | seed＋`firestore.rules`：授權函式、白名單、個人空間、建班、邀請、名冊、受控寫入樣板＋Rules 單元測試 | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
 | M2 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分 |
 | M3 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（移植 ver.Next `web/app.js` 的狀態機） | L3 | 第 1、2、12、13、15 項 |
@@ -135,7 +135,21 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 
 ## 7. 測試結果
 
-尚未有程式；全部**未執行**。
+### M0（`claude/m0-scaffold` `9a10a45`，2026-11-30，本機 Node 22）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 安全檢查 | `npm run check:safety` | 已通過 |
+| Lint | `npm run lint` | 已通過 |
+| 單元測試 | `npm run test:unit` | 已通過 18/18（設定驗證、安全檢查） |
+| 建置 | `npm run build` | 已通過（bundle 大小警告，來自 Firebase SDK） |
+| Emulator smoke | `npm run test:emulator-smoke` | 已通過（Auth／Firestore 啟動，未登入讀取被拒） |
+| E2E | `npm run test:e2e` | 已通過 6/6（四種尺寸、無水平溢出、storage 為空、沒有假按鈕） |
+| CI | GitHub Actions | 見 PR #1 |
+| 截圖 | `docs/screenshots/m0/` | 只經人工檢視 |
+| Rules 單元測試 | — | 未執行（M1） |
+
+**M0 的取捨（待負責人確認，詳見 PR #1）**：`firestore.rules` 暫為全部拒絕；Firebase 設定在執行時讀取 `firebase-config.json`（開發時 Vite 固定提供 Emulator 設定，build 不輸出）；加入儲存庫安全檢查與禁止瀏覽器 storage 的 ESLint 規則；`@playwright/test` 固定 `1.63.0`。
 
 ## 8. 交接紀錄
 
@@ -158,3 +172,4 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 | 2026-11-30 | Claude | SPEC §4.6 完成；ARCHITECTURE §4.1.2 點名與請假資料模型 |
 | 2026-11-30 | 負責人 → Claude | D-31 使用 `Classroom-management`（改私人）；D-32 先開工 |
 | 2026-11-30 | Claude | 文件推上 `main` 作為初始 commit；下一步 M0（`claude/*` 分支、PR） |
+| 2026-11-30 | Claude Code | M0 骨架完成（`claude/m0-scaffold`，PR #1，L1）；採用 Q-05、Q-04、Q-09 預設；本機測試全部通過，等待 CI 與負責人確認 |
