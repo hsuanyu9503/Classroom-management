@@ -160,8 +160,12 @@ describe('timetableChange.update', () => {
     await assertSucceeds(put([change({ action: 'cancel' })], '2026-12-03'));
   });
 
-  it('拒絕：日期格式錯誤、文件 date 與路徑不符', async () => {
-    for (const date of ['2026-13-01', '2026-1-1', '20261201', '2026-12-32']) {
+  it('允許：各月最後一天與 2 月 29 日（閏年由網頁端檢查）', async () => {
+    for (const date of ['2026-01-31', '2026-04-30', '2028-02-29', '2026-12-31']) await assertSucceeds(put([], date));
+  });
+
+  it('拒絕：日期格式錯誤、不存在的日期、文件 date 與路徑不符', async () => {
+    for (const date of ['2026-13-01', '2026-1-1', '20261201', '2026-12-32', '2026-02-30', '2026-02-31', '2026-04-31', '2026-11-31']) {
       await assertFails(put([change()], date));
     }
     const { writes } = await cmd.timetableChangeUpdate(env, USERS.multi, { w: MULTI, date: '2026-12-01', changes: [] });

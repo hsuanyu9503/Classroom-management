@@ -179,6 +179,15 @@ describe('平台管理者（D-04、D-06）', () => {
     await assertSucceeds(commit(dbAs(env, USERS.admin), (await cmd.allowlistRevoke(env, USERS.admin, USERS.a17.email)).writes));
   });
 
+  it('拒絕：網頁「重新加入」已撤銷的平台管理者（標記會恢復管理者權限；D-38 只能由本機管理程式處理）', async () => {
+    await writeRaw(env, `platformAdmins/${USERS.sc01.uid}`, { uid: USERS.sc01.uid });
+    await writeRaw(env, `allowlist/${USERS.sc01.email}`, { ...(await readRaw(env, `allowlist/${USERS.sc01.email}`)), platformAdmin: true, status: 'revoked' });
+    await assertFails(commit(dbAs(env, USERS.admin), (await cmd.allowlistAdd(env, USERS.admin, USERS.sc01.email)).writes));
+    // 對照：一般老師被撤銷後可以重新加入
+    await commit(dbAs(env, USERS.admin), (await cmd.allowlistRevoke(env, USERS.admin, USERS.a17.email)).writes);
+    await assertSucceeds(commit(dbAs(env, USERS.admin), (await cmd.allowlistAdd(env, USERS.admin, USERS.a17.email)).writes));
+  });
+
   it('拒絕：網頁新增或重新加入時設定 platformAdmin、撤銷時改 platformAdmin', async () => {
     const db = dbAs(env, USERS.admin);
     const A = /^allowlist\/[^/]+$/;

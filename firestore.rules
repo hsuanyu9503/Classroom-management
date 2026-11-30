@@ -124,7 +124,11 @@ service cloud.firestore {
     }
     function validId(s) { return s is string && s.matches('^[A-Za-z0-9_-]{1,64}$'); }
     function validTermId(s) { return s is string && s.matches('^[0-9]{3}-[12]$'); }
-    function validDate(s) { return s is string && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'); }
+    // YYYY-MM-DD，各月天數正確；2 月一律允許 29 日（閏年由網頁端檢查）
+    function validDate(s) {
+      return s is string
+        && s.matches('^[0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$');
+    }
     function validEmailKey(e) {
       return e is string && e.size() <= 254 && e == e.lower() && e.matches('^[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$');
     }
@@ -186,7 +190,9 @@ service cloud.firestore {
         && stamped()
         && opUpdates(opIn(actorHome()))
         && (d().status == 'active'
+          // 重新加入：不能用網頁恢復平台管理者（標記保留會恢復管理者權限；D-38 只能由本機管理程式處理）
           ? (resource.data.status == 'revoked'
+            && resource.data.get('platformAdmin', false) == false
             && onlyChanged(['status', 'note', 'addedBy', 'addedAt', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
             && d().note is string && d().note.size() <= 200
             && d().addedBy == uid()

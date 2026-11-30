@@ -129,7 +129,7 @@ workspaces/{wid}/classes/{cid}/leaveRecords/{leaveId}         請假紀錄
 ### 4.1.3 教師課表（D-35）
 
 - **`timetables/{termId}`**：`termId`、`slots`（map：`"{星期}-{節次}" → {classId, subject}`；星期 1–7、節次 1–10）、`version`。每學期一份；一格只能放一個班。節數與上午／下午分界取自 `settings/schedule`。
-- **`timetableChanges/{date}`**：`date`（`YYYY-MM-DD`）、`changes[]`（`{period, action: replace|cancel|add, classId, subject, note}`；最多 10 筆，`cancel` 時 `classId`、`subject` 為 null）、`version`。臨時調課依日期記錄，**只影響當天**，不改學期課表。
+- **`timetableChanges/{date}`**：`date`（`YYYY-MM-DD`；Rules 檢查各月天數，2 月一律允許 29 日，閏年由網頁端檢查）、`changes[]`（`{period, action: replace|cancel|add, classId, subject, note}`；最多 10 筆，`cancel` 時 `classId`、`subject` 為 null）、`version`。臨時調課依日期記錄，**只影響當天**，不改學期課表。
 - **Rules 對課表與調課只檢查結構**（M1 實測）：Rules 沒有迴圈，逐格／逐筆展開檢查會超過每份文件 1000 個運算式的上限。課表只檢查格子的鍵；調課每筆只檢查欄位、節次與動作。`classId` 是否為自己的班、科目與備註內容由網頁端檢查（只影響主人自己的資料）。
 - **某一天的實際課表**＝學期課表中該星期的格子 → 套用當天的 `timetableChanges` → 排除上課日曆中的假日（補課日依日曆指定要比照星期幾）。
 - 用途：首頁「今天的課」、科任班的節次點名（D-34）、作業登記時預設科目。
@@ -228,7 +228,7 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **revision 路徑**：`{目標文件路徑}/revisions/{新版本號}`；`before`／`after` 必須等於目標寫入前後的完整內容，`changedFields` 必須等於實際變動的欄位。建立（版本 1）時 `before == null`、`changedFields == []`。
 - **收據位置**：空間內的操作放在該空間；平台管理者操作（白名單、停用帳號）放在管理者自己的個人空間（`classId == null`）。
 - **命令**（`commandType`）：`workspace.bootstrap`、`allowlist.add`、`allowlist.revoke`、`principal.disable`、`class.create`、`class.update`、`class.archive`、`roster.add`（匯入、貼上、手動新增；來源記在 `intent.source`）、`roster.deactivate`、`roster.changeSeat`、`schedule.update`、`timetable.update`、`timetableChange.update`。課表與調課每次送出整份文件（建立或更新）。
-- **平台管理者的保護**（D-38）：不能停用自己或其他平台管理者；不能撤銷自己或任何 `platformAdmin == true` 的白名單項目。
+- **平台管理者的保護**（D-38）：不能停用自己或其他平台管理者；不能撤銷自己或任何 `platformAdmin == true` 的白名單項目；也不能用網頁「重新加入」已撤銷的 `platformAdmin == true` 項目（否則會恢復管理者權限），只能用本機管理程式。
 - **名冊批次**：一個 `roster.add` 最多 200 人（405 份文件，低於 Firestore 單次 500 份寫入）；每筆學生與在籍只讀收據與空間主人，存取文件數不隨人數增加。
 - **運算式上限**：每份文件的規則最多評估 1000 個運算式（Emulator 實測）。每個規則依 `commandType` 或新狀態**分派**到單一分支；課表與調課只檢查結構（§4.1.3）。
 - **Rules 無法檢查的部分**（由網頁端與審查補足，只影響主人自己的資料）：同一班座號不重複、匯入的學生與在籍一一對應、課表格子與調課的內容。
