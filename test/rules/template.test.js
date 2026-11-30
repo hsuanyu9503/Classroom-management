@@ -220,8 +220,8 @@ describe('寫入他人空間、自稱平台管理者', () => {
       await assertFails(commit(db, (await cmd.rosterAdd(env, u, { ...SC01, students: [{ studentId: 'SX', enrollmentId: 'EX', displayName: '虛構', seatNo: 30 }] })).writes));
       await assertFails(commit(db, (await cmd.rosterDeactivate(env, u, { ...SC01, enrollmentId: 'ENR-SC01-01' })).writes));
       await assertFails(commit(db, (await cmd.scheduleUpdate(env, u, { w: SC01.w, periodsByWeekday: {} })).writes));
-      await assertFails(commit(db, (await cmd.timetableUpdate(env, u, { w: SC01.w, termId: '115-1', slots: {} })).writes));
-      await assertFails(commit(db, (await cmd.timetableChangeUpdate(env, u, { w: SC01.w, date: '2026-12-01', changes: [] })).writes));
+      await assertFails(commit(db, (await cmd.timetableSlotSet(env, u, { w: SC01.w, termId: '115-1', slotKey: '1-1', classId: SC01.c, subject: '導師時間' })).writes));
+      await assertFails(commit(db, (await cmd.timetableChangeSet(env, u, { w: SC01.w, date: '2026-12-01', period: 1, action: 'cancel' })).writes));
     }
   });
 

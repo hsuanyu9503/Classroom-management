@@ -1,6 +1,7 @@
 # ARCHITECTURE｜系統架構、資料模型與權限（Spark 版）
 
 > 版本：A1.3（草案）　｜　更新：2026-11-30
+> A1.4：PR #2 獨立審查修正（REV-001～008）：名冊每批 4 人＋雙向驗證（D-40）、課表與調課每格／每筆一份文件（D-41）、所有命令的完整 intent 契約、平台管理者能力疊加（D-39）。
 > A1.3：M1 實作後補上欄位細節、收據讀取（D-37）、平台管理者標記（D-38）與 §6.1 樣板細節。
 > A1.2：負責人決定班級不共用（D-33）、科任班依節次點名（D-34）、教師課表＋臨時調課（D-35）。
 > A1.1：負責人決定採用 **Firebase Spark（免費）方案**；寫入改為「網頁寫入＋Security Rules 驗證」（D-01），接受「被拒絕的嘗試不留稽核」（D-02）。見 `docs/HANDOFF.md` §3。
@@ -67,8 +68,8 @@ workspaces/{wid}/enrollments/{enrollmentId}                   在籍：班級、
 workspaces/{wid}/classes/{cid}                                班級（建班者的教學角色、科目、狀態）
 workspaces/{wid}/settings/schedule                            上課日曆設定：節次（依星期）、批改時間
 workspaces/{wid}/calendar/{year}                              上課日曆：假日、補課、活動
-workspaces/{wid}/timetables/{termId}                          ★ 教師課表（每學期一份；D-35）
-workspaces/{wid}/timetableChanges/{date}                      ★ 臨時調課（依日期；D-35）
+workspaces/{wid}/timetables/{termId}/slots/{星期-節次}          ★ 教師課表（每格一份；D-35、D-41）
+workspaces/{wid}/timetableChanges/{date}/periods/{節次}       ★ 臨時調課（每天每節一份；D-35、D-41）
 workspaces/{wid}/classes/{cid}/…                              作業、點名、請假（§4.1.1–§4.1.3）
 workspaces/{wid}/operationReceipts/{operationId}              操作收據（不可變；冪等鍵）
 workspaces/{wid}/events/{operationId}                         領域事件（不可變）
@@ -128,9 +129,9 @@ workspaces/{wid}/classes/{cid}/leaveRecords/{leaveId}         請假紀錄
 
 ### 4.1.3 教師課表（D-35）
 
-- **`timetables/{termId}`**：`termId`、`slots`（map：`"{星期}-{節次}" → {classId, subject}`；星期 1–7、節次 1–10）、`version`。每學期一份；一格只能放一個班。節數與上午／下午分界取自 `settings/schedule`。
-- **`timetableChanges/{date}`**：`date`（`YYYY-MM-DD`；Rules 檢查各月天數，2 月一律允許 29 日，閏年由網頁端檢查）、`changes[]`（`{period, action: replace|cancel|add, classId, subject, note}`；最多 10 筆，`cancel` 時 `classId`、`subject` 為 null）、`version`。臨時調課依日期記錄，**只影響當天**，不改學期課表。
-- **Rules 對課表與調課只檢查結構**（M1 實測）：Rules 沒有迴圈，逐格／逐筆展開檢查會超過每份文件 1000 個運算式的上限。課表只檢查格子的鍵；調課每筆只檢查欄位、節次與動作。`classId` 是否為自己的班、科目與備註內容由網頁端檢查（只影響主人自己的資料）。
+- **`timetables/{termId}/slots/{星期-節次}`**（D-41）：`termId`、`slotKey`（與文件 ID 相同；星期 1–7、節次 1–10）、`classId`、`subject`、`status`（`active`／`removed`）、`version`。每格一份文件，所以一格只能放一個班；「移除」以 `status = removed` 表示（`classId`、`subject` 為 null），不刪除。節數與上午／下午分界取自 `settings/schedule`。
+- **`timetableChanges/{date}/periods/{節次}`**（D-41）：`date`（`YYYY-MM-DD`；Rules 檢查各月天數，2 月一律允許 29 日，閏年由網頁端檢查）、`period`（與文件 ID 相同）、`action`（`replace`／`cancel`／`add`）、`classId`、`subject`、`note`（≤100 字）、`status`（`active`／`removed`＝撤回這筆調課）、`version`。每天每節一份文件，所以同一節次只有一筆；**只影響當天**，不改學期課表。`cancel` 與 `removed` 時 `classId`、`subject` 為 null。
+- **Rules 完整檢查每一格與每一筆**（D-41）：`classId` 必須是自己空間中**未封存**的班（以寫入後狀態判斷）、科目 1–30 字。讀取成本：整學期課表＝已填格數（約 25–35 次讀取）、某一天的調課 ≤10 次；每格或每筆修改是一次受控寫入（5 份寫入）。
 - **某一天的實際課表**＝學期課表中該星期的格子 → 套用當天的 `timetableChanges` → 排除上課日曆中的假日（補課日依日曆指定要比照星期幾）。
 - 用途：首頁「今天的課」、科任班的節次點名（D-34）、作業登記時預設科目。
 
@@ -163,6 +164,7 @@ workspaces/{wid}/classes/{cid}/leaveRecords/{leaveId}         請假紀錄
 | 出缺席統計 | ✓ | ✓（依節次） |
 
 - 平台管理者只管理 `allowlist` 與 `principals.status`，**沒有任何班級資料的讀取權**（D-06）。
+- **能力疊加**（D-39）：平台管理者帳號也是一般老師，可以在**自己的**個人空間建班、使用全部功能；D-06 指的是「看不到別人的班級資料」。
 - 班級移轉（老師離開或換人帶班）只能用本機管理程式（D-07）；交接包（Q-21）是給「看資料」用的，不是移轉。
 
 ### 5.2 Rules 的授權函式
@@ -219,7 +221,7 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 
 **注意事項**：
 
-- Rules 的 `get()`／`getAfter()` 次數必須控制在 20 次以內（五份文件合計）；Rules 測試要包含「計數接近上限」的案例。M1 在 Emulator 實測：上限是一個請求 **20 份不同文件**，同一路徑重複存取不重算；另有每份文件 **1000 個運算式**的評估上限（見 §6.1）。
+- Rules 的 `get()`／`getAfter()` 次數必須控制在 20 次以內（五份文件合計）；Rules 測試要包含「計數接近上限」的案例。M1 在 Emulator 實測（§6.1）：一個請求最多 **20** 次、每份文件最多 **10** 次；同一路徑的 `get` 與 `getAfter` 合計一次，但 **`exists` 與 `get` 分開計算**；另有每份文件 **1000 個運算式**的評估上限。
 - 「回應遺失」的 E2E 故障注入：Firestore SDK 走串流連線，不易用 `page.route` 攔截。改在資料存取層提供**只在測試建置啟用**的注入點（例如交易成功後丟出 `unavailable`），正式建置不含此程式。
 ### 6.1 M1 實作的樣板細節
 
@@ -227,11 +229,32 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **授權只在目標與附帶文件上檢查**（`owner(w)` 或 `isAdmin()`）；收據只做一致性檢查，但要求目標在同一批寫入中被改過。
 - **revision 路徑**：`{目標文件路徑}/revisions/{新版本號}`；`before`／`after` 必須等於目標寫入前後的完整內容，`changedFields` 必須等於實際變動的欄位。建立（版本 1）時 `before == null`、`changedFields == []`。
 - **收據位置**：空間內的操作放在該空間；平台管理者操作（白名單、停用帳號）放在管理者自己的個人空間（`classId == null`）。
-- **命令**（`commandType`）：`workspace.bootstrap`、`allowlist.add`、`allowlist.revoke`、`principal.disable`、`class.create`、`class.update`、`class.archive`、`roster.add`（匯入、貼上、手動新增；來源記在 `intent.source`）、`roster.deactivate`、`roster.changeSeat`、`schedule.update`、`timetable.update`、`timetableChange.update`。課表與調課每次送出整份文件（建立或更新）。
+- **命令與 intent 契約**（REV-002）：intent 記錄**完整的業務輸入**，Rules 驗證 intent 與實際寫入一致；M2 重送時比對 intent，同一 `operationId` 但輸入不同即 `OPERATION_REUSE_MISMATCH`。
+
+| commandType | intent | Rules 比對 |
+|---|---|---|
+| `workspace.bootstrap` | `displayName` | principal 的 `displayName` |
+| `allowlist.add`／`allowlist.revoke` | `email`、`note`／`email` | 目標路徑、`note` |
+| `principal.disable` | `targetUid` | 目標路徑 |
+| `class.create` | `name`、`termId`、`subject`、`teachingRole` | 班級四個欄位 |
+| `class.update`／`class.archive` | `name`、`termId`、`subject`／（無） | 班級三個欄位／狀態 |
+| `roster.add` | `source`、`items[]`（`studentId`、`enrollmentId`、`seatNo`、`displayName`）、`studentIds`、`enrollmentIds`、`seatNos` | 每筆學生與在籍（雙向）、三份清單逐筆對應且不重複 |
+| `roster.deactivate` | `enrollmentId` | 在籍狀態 |
+| `roster.changeSeat` | `oldEnrollmentId`、`newEnrollmentId`、`studentId`、`newSeatNo` | 舊、新在籍 |
+| `schedule.update` | `periodsByWeekday`、`reviewTime` | 兩個欄位 |
+| `timetableSlot.set` | `termId`、`slotKey`、`classId`、`subject`、`status` | 格子內容 |
+| `timetableChange.set` | `date`、`period`、`action`、`classId`、`subject`、`note`、`status` | 調課內容 |
 - **平台管理者的保護**（D-38）：不能停用自己或其他平台管理者；不能撤銷自己或任何 `platformAdmin == true` 的白名單項目；也不能用網頁「重新加入」已撤銷的 `platformAdmin == true` 項目（否則會恢復管理者權限），只能用本機管理程式。
-- **名冊批次**：一個 `roster.add` 最多 200 人（405 份文件，低於 Firestore 單次 500 份寫入）；每筆學生與在籍只讀收據與空間主人，存取文件數不隨人數增加。
-- **運算式上限**：每份文件的規則最多評估 1000 個運算式（Emulator 實測）。每個規則依 `commandType` 或新狀態**分派**到單一分支；課表與調課只檢查結構（§4.1.3）。
-- **Rules 無法檢查的部分**（由網頁端與審查補足，只影響主人自己的資料）：同一班座號不重複、匯入的學生與在籍一一對應、課表格子與調課的內容。
+- **名冊批次**（REV-001、D-40）：一個 `roster.add` 最多 **4 人**，並**雙向驗證**：
+  - 收據逐筆確認 `items[k]` 的在籍在本次操作中建立，且學生、座號、班級一致；
+  - 每筆在籍確認自己的學生也在本次操作中建立、姓名一致；
+  - 三份 ID 清單逐筆對應且不重複；學生與在籍只能建立清單中的 ID。
+  - 實測：5 人時收據規則超過 1000 個運算式。存取次數：請求 9＋2N ≤ 20、收據 4＋N ≤ 10、在籍 6 ≤ 10。30 人的班分 8 批，約 112 份寫入。
+- **運算式上限**：每份文件的規則最多評估 1000 個運算式（Emulator 實測）。每個規則依 `commandType` 或新狀態**分派**到單一分支；需要逐筆檢查的資料拆成每筆一份文件（課表、調課），或限制批次大小（名冊）。
+- **同一批寫入中的狀態變更**（REV-004）：「班級未封存」以 `getAfter()` 判斷，同一批寫入中封存班級，名冊與課表的修改也會被拒。
+- **修訂唯一性**（REV-005）：修訂文件 ID 必須是新版本號的標準十進位字串（`2`，不是 `02`）；`changedFields` 不得重複。
+- **存取次數的寫法**：只用 `get()` 判斷文件（不存在時運算錯誤＝拒絕），不搭配 `exists()`；`exists()` 只用在 `platformAdmins` 這類只需判斷存在的文件。
+- **Rules 無法檢查的部分**（由網頁端與審查補足，只影響主人自己的資料）：同一班座號與**既有**名冊不重複（同一批內不重複已由 Rules 檢查）。
 - **已知 SDK 行為**（Emulator 實測）：同一個 Firestore 實例讀取某文件被拒後，權限改變再讀同一文件仍被拒；新的實例才得到正確結果。M2／M3 需要處理（例如白名單新增後重新登入），並在正式環境另外確認。
 
 - 之後的功能（點名登記、作業狀態、成績）都套用同一樣板：current＋revision＋receipt＋event＋audit；若某類操作不需要收據，須在該批 SPEC 寫明理由並經負責人同意。

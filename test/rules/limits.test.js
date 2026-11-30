@@ -22,18 +22,27 @@ const students = (n, prefix = 'L') =>
     seatNo: i + 1,
   }));
 
-describe('名冊匯入的批次大小', () => {
-  it('一批 200 人（405 份文件）可以送出', async () => {
-    const { writes } = await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: students(200) });
-    assert.equal(writes.length, 405);
+describe('名冊匯入的批次大小（REV-001：雙向驗證後實測）', () => {
+  it('一批 4 人（13 份文件）可以送出', async () => {
+    const { writes } = await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: students(4) });
+    assert.equal(writes.length, 13);
     await assertSucceeds(commit(dbAs(env, USERS.sc01), writes));
     const snap = await getDocs(collection(dbAs(env, USERS.sc01), `workspaces/${SC01.w}/enrollments`));
-    assert.equal(snap.size, 15 + 200);
+    assert.equal(snap.size, 15 + 4);
   });
 
-  it('一批 201 人被拒絕（上限 200）', async () => {
-    const { writes } = await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: students(201) });
+  it('一批 5 人被拒絕（上限 4）', async () => {
+    const { writes } = await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: students(5) });
     await assertFails(commit(dbAs(env, USERS.sc01), writes));
+  });
+
+  it('30 人分 8 批依序送出，名冊版本每批 +1', async () => {
+    const all = students(30);
+    for (let i = 0; i < all.length; i += 4) {
+      await assertSucceeds(commit(dbAs(env, USERS.sc01), (await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: all.slice(i, i + 4) })).writes));
+    }
+    const { readRaw } = await import('./helpers.js');
+    assert.equal((await readRaw(env, `workspaces/${SC01.w}/classes/${SC01.c}/meta/roster`)).version, 1 + 8);
   });
 });
 

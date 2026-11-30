@@ -106,9 +106,12 @@ export function buildSeed({ now }) {
   add(`workspaces/${multi.homeWorkspaceId}/settings/schedule`, {
     periodsByWeekday: SEED_SCHEDULE.periodsByWeekday, reviewTime: SEED_SCHEDULE.reviewTime, version: 1, ...stamp(multi.uid),
   });
-  add(`workspaces/${multi.homeWorkspaceId}/timetables/${SEED_TIMETABLE.termId}`, {
-    termId: SEED_TIMETABLE.termId, slots: SEED_TIMETABLE.slots, version: 1, ...stamp(multi.uid),
-  });
+  // 課表：每格一份文件（REV-003）
+  for (const [slotKey, v] of Object.entries(SEED_TIMETABLE.slots)) {
+    add(`workspaces/${multi.homeWorkspaceId}/timetables/${SEED_TIMETABLE.termId}/slots/${slotKey}`, {
+      termId: SEED_TIMETABLE.termId, slotKey, classId: v.classId, subject: v.subject, status: 'active', version: 1, ...stamp(multi.uid),
+    });
+  }
 
   return { users: SEED_USERS, docs };
 }

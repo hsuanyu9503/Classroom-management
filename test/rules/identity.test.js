@@ -27,7 +27,7 @@ const SAMPLE_PATHS = [
   `workspaces/${SC01.w}/students/STU-SC01-01`,
   `workspaces/${SC01.w}/enrollments/ENR-SC01-01`,
   'workspaces/ws_seed-teacher-multi/settings/schedule',
-  'workspaces/ws_seed-teacher-multi/timetables/115-1',
+  'workspaces/ws_seed-teacher-multi/timetables/115-1/slots/1-1',
   `principals/${USERS.sc01.uid}`,
   `allowlist/${USERS.sc01.email}`,
   `platformAdmins/${USERS.admin.uid}`,

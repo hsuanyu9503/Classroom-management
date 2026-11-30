@@ -25,7 +25,7 @@ export function bootstrap(person, { displayName = person.displayName ?? '新老�
     after: {
       uid: person.uid, email: person.email, displayName, status: 'active', homeWorkspaceId: w, createdAt: ST(),
     },
-    intent: {},
+    intent: { displayName },
     extra: [
       (op) => ({
         path: `workspaces/${w}`,
@@ -46,7 +46,7 @@ export async function allowlistAdd(env, admin, email, { note = '' } = {}) {
     targetPath: `allowlist/${email}`,
     before,
     after: { platformAdmin: false, ...(before ?? {}), email, status: 'active', note, addedBy: admin.uid, addedAt: ST() },
-    intent: { email },
+    intent: { email, note },
   });
 }
 
@@ -172,8 +172,10 @@ export async function rosterAdd(env, owner, { w, c, students, source = 'import' 
     commandType: 'roster.add',
     intent: {
       source,
+      items: students.map((s) => ({ studentId: s.studentId, enrollmentId: s.enrollmentId, seatNo: s.seatNo, displayName: s.displayName })),
       studentIds: students.map((s) => s.studentId),
-      items: students.map((s) => ({ enrollmentId: s.enrollmentId, studentId: s.studentId, seatNo: s.seatNo })),
+      enrollmentIds: students.map((s) => s.enrollmentId),
+      seatNos: students.map((s) => s.seatNo),
     },
     extra,
   });
@@ -223,10 +225,11 @@ export async function rosterChangeSeat(env, owner, { w, c, oldEnrollmentId, newE
 
 // ───────────── 節次設定、課表、調課（D-27、D-35） ─────────────
 
-export async function scheduleUpdate(env, owner, { w, periodsByWeekday, reviewTime = '12:00' }) {
+export async function scheduleUpdate(env, owner, { w, periodsByWeekday, reviewTime = '12:00', opId }) {
   const path = `workspaces/${w}/settings/schedule`;
   const before = await readRaw(env, path);
   return controlledWrite({
+    opId,
     actorUid: owner.uid,
     w,
     commandType: 'schedule.update',
@@ -235,38 +238,44 @@ export async function scheduleUpdate(env, owner, { w, periodsByWeekday, reviewTi
     targetPath: path,
     before,
     after: { ...(before ?? {}), periodsByWeekday, reviewTime },
-    intent: {},
+    intent: { periodsByWeekday, reviewTime },
   });
 }
 
-export async function timetableUpdate(env, owner, { w, termId, slots }) {
-  const path = `workspaces/${w}/timetables/${termId}`;
+/** 設定一格課表（D-35、REV-003）；status 'removed' 時 classId、subject 為 null */
+export async function timetableSlotSet(env, owner, { w, termId, slotKey, classId = null, subject = null, status = 'active', opId }) {
+  const path = `workspaces/${w}/timetables/${termId}/slots/${slotKey}`;
   const before = await readRaw(env, path);
   return controlledWrite({
+    opId,
     actorUid: owner.uid,
     w,
-    commandType: 'timetable.update',
-    targetType: 'timetable',
-    targetId: `timetables/${termId}`,
+    commandType: 'timetableSlot.set',
+    targetType: 'timetableSlot',
+    targetId: `timetables/${termId}/slots/${slotKey}`,
     targetPath: path,
     before,
-    after: { ...(before ?? {}), termId, slots },
-    intent: { termId },
+    after: { ...(before ?? {}), termId, slotKey, classId, subject, status },
+    intent: { termId, slotKey, classId, subject, status },
   });
 }
 
-export async function timetableChangeUpdate(env, owner, { w, date, changes }) {
-  const path = `workspaces/${w}/timetableChanges/${date}`;
+/** 設定某天某一節的調課（D-35、REV-003）；status 'removed' 表示撤回這筆調課 */
+export async function timetableChangeSet(env, owner, {
+  w, date, period, action = 'replace', classId = null, subject = null, note = '', status = 'active', opId,
+}) {
+  const path = `workspaces/${w}/timetableChanges/${date}/periods/${period}`;
   const before = await readRaw(env, path);
   return controlledWrite({
+    opId,
     actorUid: owner.uid,
     w,
-    commandType: 'timetableChange.update',
+    commandType: 'timetableChange.set',
     targetType: 'timetableChange',
-    targetId: `timetableChanges/${date}`,
+    targetId: `timetableChanges/${date}/periods/${period}`,
     targetPath: path,
     before,
-    after: { ...(before ?? {}), date, changes },
-    intent: { date },
+    after: { ...(before ?? {}), date, period, action, classId, subject, note, status },
+    intent: { date, period, action, classId, subject, note, status },
   });
 }

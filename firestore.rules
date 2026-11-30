@@ -21,10 +21,13 @@ service cloud.firestore {
     // ───────────────────────── 常數 ─────────────────────────
 
     function roles() { return ['homeroom_teacher', 'subject_teacher']; }
-    function maxRosterBatch() { return 200; }
+    // 一個 roster.add 最多 4 人（REV-001，Emulator 實測，見 test/rules/limits.test.js）：
+    // 收據逐筆 getAfter 在籍、在籍再 getAfter 學生；5 人時收據規則超過每份文件 1000 個運算式。
+    // 存取份數：整個請求固定 9 份＋每人 2 份 ≤ 20；收據 4＋N ≤ 10；在籍 6 ≤ 10。
+    function maxRosterBatch() { return 4; }
     function maxPeriods() { return 10; }
-    function maxChangesPerDay() { return 10; }
     function weekdays() { return ['1', '2', '3', '4', '5', '6', '7']; }  // ISO：1＝星期一…7＝星期日
+    function periodKeys() { return ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']; }
 
     // 課表格子的鍵：「{星期}-{節次}」，星期 1–7、節次 1–10
     function slotKeys() {
@@ -46,6 +49,7 @@ service cloud.firestore {
     function wsPath(w) { return /databases/$(database)/documents/workspaces/$(w); }
     function classPath(w, c) { return /databases/$(database)/documents/workspaces/$(w)/classes/$(c); }
     function enrollmentPath(w, en) { return /databases/$(database)/documents/workspaces/$(w)/enrollments/$(en); }
+    function studentPath(w, s) { return /databases/$(database)/documents/workspaces/$(w)/students/$(s); }
     function receiptPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/operationReceipts/$(op); }
     function eventPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/events/$(op); }
     function auditPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/auditLog/$(op); }
@@ -80,23 +84,21 @@ service cloud.firestore {
     function allowlistEntry() { return get(allowlistPath(emailKey())).data; }
 
     // 白名單內（allowlist/{emailLower}.status == 'active'）
+    // 只用 get()：文件不存在時運算錯誤＝拒絕。不搭配 exists()，因為 exists 與 get 對同一路徑分開計入
+    // 存取上限（Emulator 實測），owner(w) 會從 3 次變成 6 次。
     function allowed() {
-      return verifiedGoogle()
-        && exists(allowlistPath(emailKey()))
-        && allowlistEntry().status == 'active';
+      return verifiedGoogle() && allowlistEntry().status == 'active';
     }
 
     function principal() { return get(principalPath(uid())).data; }
 
-    function activePrincipal() {
-      return exists(principalPath(uid())) && principal().status == 'active';
-    }
+    function activePrincipal() { return principal().status == 'active'; }
 
     function user() { return allowed() && activePrincipal(); }
 
     // 唯一的授權規則：空間主人
     function owner(w) {
-      return user() && exists(wsPath(w)) && get(wsPath(w)).data.ownerUid == uid();
+      return user() && get(wsPath(w)).data.ownerUid == uid();
     }
 
     // 平台管理者：platformAdmins/{uid} 存在，且自己的白名單項目標記 platformAdmin（兩者都只能由本機管理程式設定）
@@ -109,7 +111,8 @@ service cloud.firestore {
     // 使用者自己的個人空間（收據放在這裡：建立個人空間、管理者操作）
     function actorHome() { return getAfter(principalPath(uid())).data.homeWorkspaceId; }
 
-    function classActive(w, c) { return get(classPath(w, c)).data.status == 'active'; }
+    // 以寫入後的狀態判斷：同一批寫入中封存班級，名冊修改也會被拒（REV-004）
+    function classActive(w, c) { return getAfter(classPath(w, c)).data.status == 'active'; }
 
     // ───────────────────────── 欄位檢查 ─────────────────────────
 
@@ -264,6 +267,7 @@ service cloud.firestore {
       let no = int(n);
       return exactKeys(['revisionNo', 'previousVersion', 'newVersion', 'operationId', 'principalId',
                         'changedFields', 'before', 'after', 'committedAt'])
+        && n == string(no)
         && d().revisionNo == no
         && d().newVersion == no
         && d().previousVersion == no - 1
@@ -275,6 +279,7 @@ service cloud.firestore {
         && r.currentVersion == no
         && d().after == getAfter(targetPath).data
         && d().changedFields is list
+        && d().changedFields.size() == d().changedFields.toSet().size()
         && (no == 1
               ? (d().before == null && d().changedFields == [])
               : (d().before == get(targetPath).data
@@ -316,38 +321,48 @@ service cloud.firestore {
     function receiptCommand(w, op) {
       let t = d().commandType;
       let i = d().intent;
-      return t == 'workspace.bootstrap' ? rcBootstrap(w, op)
-        : (t == 'allowlist.add' || t == 'allowlist.revoke') ? rcAllowlist(w)
+      let tgt = getAfter(targetPathOf(w, d())).data;
+      return t == 'workspace.bootstrap' ? rcBootstrap(w, op, i, tgt)
+        : t == 'allowlist.add' ? (rcAllowlist(w, ['email', 'note']) && tgt.note == i.note)
+        : t == 'allowlist.revoke' ? rcAllowlist(w, ['email'])
         : t == 'principal.disable' ? rcPrincipalDisable(w)
         : t == 'class.create' ? rcClassCreate(w, d().classId, i)
         : t == 'class.update' ? rcClassUpdate(w, d().classId, i)
         : t == 'class.archive' ? (d().targetType == 'class' && classTarget(d().classId, '') && intentKeys([]))
-        : t == 'roster.add' ? rcRosterAdd(d().classId, i)
+        : t == 'roster.add' ? rcRosterAdd(w, op, d().classId, i)
         : t == 'roster.deactivate' ? rcRosterDeactivate(w, op, d().classId, i)
         : t == 'roster.changeSeat' ? rcRosterChangeSeat(w, op, d().classId, i)
-        : t == 'schedule.update' ? (spaceTarget('schedule', 'settings/schedule') && intentKeys([]))
-        : t == 'timetable.update' ? (intentKeys(['termId'])
-                                     && spaceTarget('timetable', 'timetables/' + i.termId))
-        : t == 'timetableChange.update' ? (intentKeys(['date'])
-                                           && spaceTarget('timetableChange', 'timetableChanges/' + i.date))
+        // 課表類：intent 必須等於實際寫入的完整內容（REV-002）
+        : t == 'schedule.update' ? (spaceTarget('schedule', 'settings/schedule')
+                                    && intentKeys(['periodsByWeekday', 'reviewTime'])
+                                    && tgt.periodsByWeekday == i.periodsByWeekday
+                                    && tgt.reviewTime == i.reviewTime)
+        : t == 'timetableSlot.set' ? (intentKeys(['termId', 'slotKey', 'classId', 'subject', 'status'])
+                                      && spaceTarget('timetableSlot', 'timetables/' + i.termId + '/slots/' + i.slotKey)
+                                      && tgt.classId == i.classId && tgt.subject == i.subject && tgt.status == i.status)
+        : t == 'timetableChange.set' ? (intentKeys(['date', 'period', 'action', 'classId', 'subject', 'note', 'status'])
+                                        && spaceTarget('timetableChange', 'timetableChanges/' + i.date + '/periods/' + string(i.period))
+                                        && tgt.action == i.action && tgt.classId == i.classId && tgt.subject == i.subject
+                                        && tgt.note == i.note && tgt.status == i.status)
         : false;
     }
 
-    // A4：建立 principal＋個人空間
-    function rcBootstrap(w, op) {
+    // A4：建立 principal＋個人空間；intent 記錄唯一的使用者輸入 displayName
+    function rcBootstrap(w, op, i, tgt) {
       return w == 'ws_' + uid()
         && d().classId == null
         && d().targetType == 'principal'
         && d().targetId == 'principals/' + uid()
         && d().expectedVersion == 0
-        && intentKeys([])
+        && intentKeys(['displayName'])
+        && tgt.displayName == i.displayName
         && getAfter(wsPath(w)).data.lastOperationId == op;
     }
 
     // 平台管理者：白名單新增／撤銷（收據放在管理者自己的個人空間）
-    function rcAllowlist(w) {
+    function rcAllowlist(w, keys) {
       return w == actorHome()
-        && intentKeys(['email'])
+        && intentKeys(keys)
         && spaceTarget('allowlist', 'allowlist/' + d().intent.email);
     }
 
@@ -381,16 +396,36 @@ service cloud.firestore {
     }
 
     // 名冊：目標是 classes/{c}/meta/roster（版本把同一班的名冊操作排成一列）
-    function rcRosterAdd(c, i) {
+    // roster.add 雙向驗證（REV-001）：
+    // - 收據逐筆確認 items[k] 的在籍在本次操作中建立，且學生、座號、班級一致；
+    // - 每筆在籍確認自己的學生也在本次操作中建立、姓名與 items 一致；
+    // - studentIds／enrollmentIds／seatNos 逐筆對應 items 且各自不重複；學生與在籍只能建立清單中的 ID。
+    // items 的欄位格式由在籍端的 `{…} in items` 精確比對保證（多一個欄位就對不上）。
+    function rosterItemMatch(op, c, item, sid, eid, seat, e) {
+      return item.studentId == sid && item.enrollmentId == eid && item.seatNo == seat
+        && e.lastOperationId == op && e.studentId == sid && e.seatNo == seat && e.classId == c;
+    }
+    function rosterItemOk(w, op, c, i, k) {
+      return i.items.size() <= k
+        || rosterItemMatch(op, c, i.items[k], i.studentIds[k], i.enrollmentIds[k], i.seatNos[k],
+                           getAfter(enrollmentPath(w, i.enrollmentIds[k])).data);
+    }
+    function rcRosterAdd(w, op, c, i) {
       return d().targetType == 'roster'
         && classTarget(c, '/meta/roster')
-        && intentKeys(['source', 'studentIds', 'items'])
+        && intentKeys(['source', 'items', 'studentIds', 'enrollmentIds', 'seatNos'])
         && i.source in ['import', 'paste', 'manual']
-        && i.studentIds is list
-        && i.items is list
-        && i.studentIds.size() >= 1
-        && i.studentIds.size() <= maxRosterBatch()
-        && i.items.size() == i.studentIds.size();
+        && i.items is list && i.studentIds is list && i.enrollmentIds is list && i.seatNos is list
+        && i.items.size() >= 1
+        && i.items.size() <= maxRosterBatch()
+        && i.studentIds.size() == i.items.size()
+        && i.enrollmentIds.size() == i.items.size()
+        && i.seatNos.size() == i.items.size()
+        && i.studentIds.toSet().size() == i.items.size()
+        && i.enrollmentIds.toSet().size() == i.items.size()
+        && i.seatNos.toSet().size() == i.items.size()
+        && rosterItemOk(w, op, c, i, 0) && rosterItemOk(w, op, c, i, 1)
+        && rosterItemOk(w, op, c, i, 2) && rosterItemOk(w, op, c, i, 3);
     }
 
     function rcRosterDeactivate(w, op, c, i) {
@@ -433,23 +468,14 @@ service cloud.firestore {
         && weekdayOk(m, '5') && weekdayOk(m, '6') && weekdayOk(m, '7');
     }
 
-    // timetables.slots：{ "{星期}-{節次}": {classId, subject} }；map 結構保證一格只有一個值。
-    // Rules 沒有迴圈；逐格展開檢查 70 格會超過每份文件 1000 個運算式的上限（實測：連 1 格的課表都被拒），
-    // 所以只檢查格子的鍵。格子內容（classId 是自己的班、科目）由網頁端檢查（只影響主人自己的資料）。
-
-    // timetableChanges.changes：[{period, action, classId, subject, note}]，最多 10 筆（每節至多一筆）。
-    // Rules 沒有迴圈，逐筆展開；受 1000 個運算式上限限制（實測完整檢查只容得下 4 筆），
-    // 每筆只檢查欄位、節次與動作。classId／subject／note 的內容由網頁端檢查（只影響主人自己的資料）。
-    function changeEntryOk(e) {
-      return e is map
-        && mapExactKeys(e, ['period', 'action', 'classId', 'subject', 'note'])
-        && e.period in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        && e.action in ['replace', 'cancel', 'add'];
-    }
-    function changeAt(l, i) { return l.size() <= i || changeEntryOk(l[i]); }
-    function changesOk(l) {
-      return l is list && l.size() <= maxChangesPerDay()
-        && changeAt(l, 0) && changeAt(l, 1) && changeAt(l, 2) && changeAt(l, 3) && changeAt(l, 4) && changeAt(l, 5) && changeAt(l, 6) && changeAt(l, 7) && changeAt(l, 8) && changeAt(l, 9);
+    // 課表與調課（D-35；REV-003 負責人決定：每格／每筆一份文件）：
+    // 每份文件只有一格或一節，Rules 可完整檢查；同一格／同一節只有一份（文件 ID）。
+    // classId 必須是自己空間中未封存的班（classActive 以寫入後狀態判斷）。
+    // 「移除」以 status == 'removed' 表示（不刪除），此時 classId、subject（調課另含 action）為 null。
+    function lessonOk(w, status, classId, subject) {
+      return status == 'active'
+        ? (validId(classId) && nonBlank(subject, 30) && classActive(w, classId))
+        : (status == 'removed' && classId == null && subject == null);
     }
 
     // ───────────────────────── 個人空間 ─────────────────────────
@@ -551,32 +577,37 @@ service cloud.firestore {
         }
       }
 
-      // ───────────── 教師課表（timetables/{termId}，D-35） ─────────────
+      // ───────────── 教師課表（timetables/{termId}/slots/{星期-節次}，D-35、REV-003） ─────────────
 
-      match /timetables/{termId} {
-        function timetableOk() {
-          return d().termId == termId
-            && d().slots is map
-            && d().slots.keys().hasOnly(slotKeys());
+      match /timetables/{termId}/slots/{key} {
+        function slotOk() {
+          return validTermId(termId)
+            && key in slotKeys()
+            && d().termId == termId
+            && d().slotKey == key
+            && lessonOk(w, d().status, d().classId, d().subject);
+        }
+        function slotOp() {
+          return opOk(opIn(w), 'timetableSlot.set', 'timetableSlot', 'timetables/' + termId + '/slots/' + key);
         }
 
         allow get, list: if owner(w);
 
         allow create: if owner(w)
-          && validTermId(termId)
-          && exactKeys(['termId', 'slots', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-          && timetableOk()
+          && exactKeys(['termId', 'slotKey', 'classId', 'subject', 'status',
+                        'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && slotOk()
           && created()
           && stamped()
-          && opOk(opIn(w), 'timetable.update', 'timetable', 'timetables/' + termId)
+          && slotOp()
           && opCreates(opIn(w));
 
         allow update: if owner(w)
-          && onlyChanged(['slots', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-          && timetableOk()
+          && onlyChanged(['classId', 'subject', 'status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && slotOk()
           && versionNext()
           && stamped()
-          && opOk(opIn(w), 'timetable.update', 'timetable', 'timetables/' + termId)
+          && slotOp()
           && opUpdates(opIn(w));
 
         allow delete: if false;
@@ -584,32 +615,49 @@ service cloud.firestore {
         match /revisions/{n} {
           allow read: if false;
           allow create: if signedIn()
-            && revisionOk(w, 'timetables/' + termId, /databases/$(database)/documents/workspaces/$(w)/timetables/$(termId), n);
+            && revisionOk(w, 'timetables/' + termId + '/slots/' + key,
+                          /databases/$(database)/documents/workspaces/$(w)/timetables/$(termId)/slots/$(key), n);
           allow update, delete: if false;
         }
       }
 
-      // ───────────── 臨時調課（timetableChanges/{date}，D-35） ─────────────
+      // ───────────── 臨時調課（timetableChanges/{date}/periods/{節次}，D-35、REV-003） ─────────────
 
-      match /timetableChanges/{date} {
+      match /timetableChanges/{date}/periods/{p} {
+        function changeOk() {
+          return validDate(date)
+            && p in periodKeys()
+            && d().date == date
+            && d().period is int && string(d().period) == p
+            && d().note is string && d().note.size() <= 100
+            && (d().status == 'active'
+                  ? (d().action in ['replace', 'cancel', 'add']
+                     && (d().action == 'cancel'
+                           ? (d().classId == null && d().subject == null)
+                           : lessonOk(w, 'active', d().classId, d().subject)))
+                  : (d().status == 'removed' && d().action == null && d().classId == null && d().subject == null));
+        }
+        function changeOp() {
+          return opOk(opIn(w), 'timetableChange.set', 'timetableChange', 'timetableChanges/' + date + '/periods/' + p);
+        }
+
         allow get, list: if owner(w);
 
         allow create: if owner(w)
-          && validDate(date)
-          && exactKeys(['date', 'changes', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-          && d().date == date
-          && changesOk(d().changes)
+          && exactKeys(['date', 'period', 'action', 'classId', 'subject', 'note', 'status',
+                        'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && changeOk()
           && created()
           && stamped()
-          && opOk(opIn(w), 'timetableChange.update', 'timetableChange', 'timetableChanges/' + date)
+          && changeOp()
           && opCreates(opIn(w));
 
         allow update: if owner(w)
-          && onlyChanged(['changes', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-          && changesOk(d().changes)
+          && onlyChanged(['action', 'classId', 'subject', 'note', 'status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && changeOk()
           && versionNext()
           && stamped()
-          && opOk(opIn(w), 'timetableChange.update', 'timetableChange', 'timetableChanges/' + date)
+          && changeOp()
           && opUpdates(opIn(w));
 
         allow delete: if false;
@@ -617,7 +665,8 @@ service cloud.firestore {
         match /revisions/{n} {
           allow read: if false;
           allow create: if signedIn()
-            && revisionOk(w, 'timetableChanges/' + date, /databases/$(database)/documents/workspaces/$(w)/timetableChanges/$(date), n);
+            && revisionOk(w, 'timetableChanges/' + date + '/periods/' + p,
+                          /databases/$(database)/documents/workspaces/$(w)/timetableChanges/$(date)/periods/$(p), n);
           allow update, delete: if false;
         }
       }
@@ -670,8 +719,11 @@ service cloud.firestore {
           && d().classId == opIn(w).classId
           && classActive(w, d().classId)
           && (opIn(w).commandType == 'roster.add'
-            ? (d().studentId in opIn(w).intent.studentIds
-               && {'enrollmentId': en, 'studentId': d().studentId, 'seatNo': d().seatNo} in opIn(w).intent.items)
+            // 學生必須在本次操作中建立；姓名與 items 一致（REV-001、REV-002）
+            ? (en in opIn(w).intent.enrollmentIds
+               && getAfter(studentPath(w, d().studentId)).data.lastOperationId == d().lastOperationId
+               && {'enrollmentId': en, 'studentId': d().studentId, 'seatNo': d().seatNo,
+                   'displayName': getAfter(studentPath(w, d().studentId)).data.displayName} in opIn(w).intent.items)
             : (opIn(w).commandType == 'roster.changeSeat'
                && opIn(w).intent.newEnrollmentId == en
                && opIn(w).intent.studentId == d().studentId

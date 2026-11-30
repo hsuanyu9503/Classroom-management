@@ -66,21 +66,20 @@ describe('允許：每個 W1-A 受控寫入', () => {
     assert.equal((await readRaw(env, 'workspaces/WS-SC01/settings/schedule')).version, 2);
   });
 
-  it('timetable.update（建立與修改）', async () => {
+  it('timetableSlot.set（建立、修改、移除）', async () => {
     const db = dbAs(env, USERS.multi);
-    const slots = { '1-1': { classId: 'CLASS-701-M', subject: '國文' } };
-    await assertSucceeds(commit(db, (await cmd.timetableUpdate(env, USERS.multi, { w: MULTI, termId: '115-2', slots })).writes));
-    await assertSucceeds(commit(db, (await cmd.timetableUpdate(env, USERS.multi, { w: MULTI, termId: '115-1', slots })).writes));
-    assert.equal((await readRaw(env, `workspaces/${MULTI}/timetables/115-1`)).version, 2);
+    const set = (o) => cmd.timetableSlotSet(env, USERS.multi, { w: MULTI, termId: '115-2', slotKey: '1-1', classId: 'CLASS-701-M', subject: '國文', ...o });
+    await assertSucceeds(commit(db, (await set({})).writes));
+    await assertSucceeds(commit(db, (await set({ subject: '閱讀' })).writes));
+    await assertSucceeds(commit(db, (await set({ classId: null, subject: null, status: 'removed' })).writes));
+    assert.equal((await readRaw(env, `workspaces/${MULTI}/timetables/115-2/slots/1-1`)).version, 3);
   });
 
-  it('timetableChange.update（建立與修改）', async () => {
+  it('timetableChange.set（換班、取消、撤回）', async () => {
     const db = dbAs(env, USERS.multi);
-    const changes = [
-      { period: 3, action: 'replace', classId: 'CLASS-701-M', subject: '國文', note: '與王老師對調' },
-      { period: 5, action: 'cancel', classId: null, subject: null, note: '' },
-    ];
-    await assertSucceeds(commit(db, (await cmd.timetableChangeUpdate(env, USERS.multi, { w: MULTI, date: '2026-12-01', changes })).writes));
-    await assertSucceeds(commit(db, (await cmd.timetableChangeUpdate(env, USERS.multi, { w: MULTI, date: '2026-12-01', changes: [] })).writes));
+    const set = (o) => cmd.timetableChangeSet(env, USERS.multi, { w: MULTI, date: '2026-12-01', period: 3, ...o });
+    await assertSucceeds(commit(db, (await set({ action: 'replace', classId: 'CLASS-701-M', subject: '國文', note: '與王老師對調' })).writes));
+    await assertSucceeds(commit(db, (await set({ action: 'cancel' })).writes));
+    await assertSucceeds(commit(db, (await set({ action: null, status: 'removed' })).writes));
   });
 });

@@ -26,9 +26,14 @@ describe('seed（虛構測資）', () => {
 
   it('科任班有科目；課表只指向主人自己的班級', () => {
     for (const cls of SEED_CLASSES.filter((c) => c.teachingRole === 'subject_teacher')) assert.ok(cls.subject);
-    const tt = docs.find((d) => d.path.includes('/timetables/'));
-    const ws = tt.path.split('/')[1];
-    for (const v of Object.values(tt.data.slots)) assert.ok(at(`workspaces/${ws}/classes/${v.classId}`), v.classId);
+    const slots = docs.filter((d) => d.path.includes('/timetables/'));
+    assert.ok(slots.length > 0);
+    for (const d of slots) {
+      const ws = d.path.split('/')[1];
+      assert.match(d.path, /\/timetables\/115-1\/slots\/[1-7]-([1-9]|10)$/);
+      assert.equal(d.path.split('/').pop(), d.data.slotKey);
+      assert.ok(at(`workspaces/${ws}/classes/${d.data.classId}`), d.data.classId);
+    }
   });
 
   it('名冊座號在班內不重複、人數正確', () => {

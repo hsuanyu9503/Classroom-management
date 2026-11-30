@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）與 D-33～D-35 文件（PR #3）已合併（`main` `8e4e008`）；**M1** 在 `claude/m1-rules`（PR #2），已做作者自我審查並修正 2 項，**等待獨立深度審查**（CLAUDE.md L3）。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）與 D-33～D-35 文件（PR #3）已合併（`main` `8e4e008`）；**M1** 在 `claude/m1-rules`（PR #2）。ChatGPT 獨立審查第 1 輪 REQUEST CHANGES（REV-001～008），已逐條修正（`docs/reviews/PR2-review-1.md`），**等待複驗**；合併前仍需負責人正式確認 D-38。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -13,7 +13,7 @@
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
-- 下一步：PR #2 獨立深度審查（L3，作者自我審查不能代替）→ 負責人確認合併 → M2 資料存取層。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
+- 下一步：PR #2 送 ChatGPT 複驗 → 負責人確認 D-38、合併 → M2 資料存取層（須依 ARCHITECTURE §6.1 的 intent 契約實作 `OPERATION_REUSE_MISMATCH`）。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -69,7 +69,11 @@
 | D-35 | 教師課表每學期一份（星期×節次→班級＋科目），臨時調課依日期記錄、只影響當天；不記教室 | ARCHITECTURE §4.1.3 |
 | D-36 | M0 的四個取捨全部同意（佔位 Rules、執行時讀取設定檔、安全檢查與 ESLint 限制、提前加入 E2E） | PR #1 |
 | D-37 | **收據讀取**：不存在的收據只對空間主人 `owner(w)` 回「不存在」（交易第 1 步需要）；已存在的收據需要本人＋`owner(w)`；其他情況一律 `permission-denied` | ARCHITECTURE §6 |
-| D-38 | **撤銷白名單時不能撤銷其他平台管理者**；平台管理者以 `platformAdmins/{uid}`＋白名單 `platformAdmin: true` 兩者同時成立認定，只能由本機管理程式設定（網頁也不能重新加入已撤銷的平台管理者） | ARCHITECTURE §4.1、§5.2 |
+| D-39 | **平台管理者能力疊加**（REV-006）：管理者帳號也是一般老師，可在自己的空間建班；D-06 指「看不到別人的班級資料」 | ARCHITECTURE §5.1 |
+| D-40 | **名冊每批 4 人＋雙向驗證**（REV-001）：收據逐筆核對在籍、在籍核對學生；批次大小依 Rules 實測（5 人超過運算式上限） | ARCHITECTURE §6.1 |
+| D-41 | **課表與調課每格／每筆一份文件**（REV-003）：`timetables/{termId}/slots/{星期-節次}`、`timetableChanges/{date}/periods/{節次}`；Rules 完整檢查，同一節次唯一 | ARCHITECTURE §4.1.3 |
+| D-42 | **上課日曆 `calendar/{year}` 延後**：M4 實作 S3 前先提出資料格式與 Rules 方案給負責人確認；M1 Rules 預設拒絕 | SPEC §4.4 |
+| D-38 | **撤銷白名單時不能撤銷其他平台管理者**；平台管理者以 `platformAdmins/{uid}`＋白名單 `platformAdmin: true` 兩者同時成立認定，只能由本機管理程式設定（網頁也不能重新加入已撤銷的平台管理者）。**審查者原則同意，待負責人正式確認** | ARCHITECTURE §4.1、§5.2 |
 | D-10 | **部署模式 A、B 都支援，外校優先 B**：負責人與同校同事共用負責人的專案（A）；外校朋友各自建立 Firebase 專案自架（B） | ARCHITECTURE §10 |
 
 ### 3.2 待討論（負責人指定，近期討論）
@@ -103,7 +107,7 @@
 | 步驟 | 內容 | 風險 | 完成條件（SPEC §5） |
 |---|---|---|---|
 | M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
-| M1 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
+| M1 🔁 複驗中 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
 | M2 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分 |
 | M3 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（移植 ver.Next `web/app.js` 的狀態機） | L3 | 第 1、2、12、13、15 項 |
 | M4 | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項 |
@@ -135,7 +139,9 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 
 - **Emulator 不等於正式環境**：Emulator 的 Firestore 交易用鎖（約 2 秒逾時），正式環境是樂觀並行；衝突與競爭的行為要在正式專案另外驗證（Q-09 之後）。
 - **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後再讀同一文件仍被拒，新實例才正確。M2／M3 要處理，並在正式環境確認。
-- **Rules 只檢查結構的部分**：座號重複、學生／在籍一一對應、課表格子與調課的內容（`classId` 是否為自己的班等），由網頁端檢查；只影響主人自己的資料。逐一檢查會超過 Rules 每份文件 1000 個運算式的上限（M1 實測）。
+- **Rules 無法檢查的部分**：同一班座號與**既有**名冊不重複（同一批內已檢查），由 M5 網頁端檢查；只影響主人自己的資料。
+- **名冊每批 4 人**（D-40）：30 人的班要分 8 次受控寫入；M5 須逐批處理「結果尚未確認」。
+- **Emulator 的存取計數可能與正式環境不同**：`exists`＋`get` 分開計算、批次中每份文件 10 次上限等，都是 Emulator 實測；正式環境須另外驗證（Q-09）。
 - **第一次登入不能先讀收據**（D-37）：個人空間建立前 `owner(w)` 不成立；網頁端以 `principals/{uid}` 是否存在判斷。
 - **seed 名冊不是原 fixtures**：M1 無法存取 `class-management-next`，名冊為重新產生的虛構資料；取得權限後再替換。
 - **節次未處理**（上游 G-4）：請假更正只改 `dayPart`，`periodRefs` 不重算。
@@ -147,18 +153,20 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 
 ## 7. 測試結果
 
-### M1（`claude/m1-rules`，D-33 改寫後，2026-11-30，本機 Node 22＋Firestore Emulator）
+### M1（`claude/m1-rules`，獨立審查第 1 輪修正後，2026-11-30，本機 Node 22＋Firestore Emulator）
 
 | 項目 | 命令 | 結果 |
 |---|---|---|
-| Rules 測試 | `npm run test:rules` | 已通過 133/133（允許與拒絕案例；含第 14 項全部類型、收據讀取、課表與調課、批次與運算式上限；自我審查新增 3 項） |
-| 作者自我審查（不是獨立審查） | 逐行檢查 Rules＋探測測試 | 發現 4 項：2 項修正（網頁重新加入已撤銷的平台管理者、不存在的日期），2 項列為已知限制（在籍可指向未建立的學生） |
-| 突變檢查（手動） | 逐一弱化 12 條規則重跑 | 11 條被測試抓到；1 條未被抓到（在籍建立時的 `classActive`，`meta/roster` 已檢查同一件事） |
-| 單元測試 | `npm run test:unit` | 已通過 24/24（含 seed 不變條件） |
-| Emulator smoke＋seed 載入 | `npm run test:emulator-smoke` | 已通過（6 個 Auth 帳號、126 份文件） |
-| E2E | `npm run test:e2e` | 已通過 6/6（M1 沒有介面變更） |
+| Rules 測試 | `npm run test:rules` | 已通過 308/308（原始輸出 `docs/reviews/PR2-rules-output.txt`；含權限矩陣 144 格、審查反例 28 項） |
+| 審查反例（修正前） | `review-pr2.test.js` 於 Reviewed Head `45e2cac` 的 Rules | 21 項反例成功重現（見 `docs/reviews/PR2-review-1.md`） |
+| 突變測試（手動腳本） | 逐一移除 15 條防線 | 15/15 被抓到（第一次 3 條漏網，皆為測試不精準，已補測試）；只經人工檢視，未納入 CI |
+| Rules 存取上限 | Emulator 實測 | 請求 20／單一文件 10／運算式 1000；`exists`＋`get` 分開計算；`roster.add` 4 人可、5 人拒 |
+| 單元測試 | `npm run test:unit` | 已通過 24/24 |
+| Emulator smoke＋seed 載入 | `npm run test:emulator-smoke` | 已通過（6 個帳號、131 份文件） |
+| E2E | `npm run test:e2e` | 已通過 6/6（沒有介面變更） |
 | Lint、安全檢查、建置 | `npm run lint`、`check:safety`、`build` | 已通過 |
-| 正式環境 Rules 行為 | — | 未執行（Q-09 之後） |
+| 正式環境 Rules 行為與上限 | — | 未執行（Q-09 之後） |
+| `OPERATION_REUSE_MISMATCH` 判定 | — | 未執行（M2） |
 
 ### M0（`claude/m0-scaffold` `9a10a45`，2026-11-30，本機 Node 22）
 
@@ -204,3 +212,6 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 | 2026-11-30 | 負責人 → Claude Code | M1 依 D-33 改寫：移除成員與邀請、授權改為 `owner(w)`、新增課表／調課／節次設定、收據讀取限主人（D-37）、不能撤銷其他平台管理者（D-38）；原 PR 的 D-33～D-35 改編為 D-36 起 |
 | 2026-11-30 | Claude Code | M1 改寫完成（PR #2，L3）：Rules 測試 130 項；ARCHITECTURE A1.3；等待 PR #3 合併與獨立深度審查 |
 | 2026-11-30 | Claude Code | PR #2 作者自我審查：修正 D-38 漏洞（網頁重新加入已撤銷的平台管理者）與調課日期檢查；Rules 測試 133 項；仍需獨立深度審查 |
+| 2026-11-30 | ChatGPT → 負責人 → Claude Code | PR #2 獨立審查第 1 輪（Reviewed Head `45e2cac`）：REQUEST CHANGES，REV-001～008 |
+| 2026-11-30 | 負責人 → Claude Code | D-39 能力疊加、D-40 名冊 4 人批次、D-41 課表每格／每筆一份文件、D-42 日曆延後 |
+| 2026-11-30 | Claude Code | REV-001～008 逐條修正（`docs/reviews/PR2-review-1.md`）；Rules 測試 308 項；ARCHITECTURE A1.4；等待複驗 |

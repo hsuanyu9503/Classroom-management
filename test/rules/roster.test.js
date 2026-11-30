@@ -67,10 +67,9 @@ describe('roster.add（匯入、貼上、新增學生）', () => {
     }
   });
 
-  it('已知限制：在籍可以指向這次沒有建立的學生（Rules 無法逐筆檢查學生存在；由網頁端保證一一對應）', async () => {
-    // 逐筆 existsAfter 會讓存取文件數隨人數增加，超過 20 份上限；只影響主人自己的資料。
+  it('拒絕：在籍指向這次沒有建立的學生（REV-001 修正後；先前為已知限制）', async () => {
     const { writes } = await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: [one(40)] });
-    await assertSucceeds(commit(owner(), tamper.drop(writes, STU)));
+    await assertFails(commit(owner(), tamper.drop(writes, STU)));
   });
 
   it('拒絕：收據的名單筆數與項目不符、來源不在清單', async () => {
