@@ -1,10 +1,11 @@
-// 每個 W1-A 受控寫入命令的允許案例（正常流程）
+// 每個 W1-A 受控寫入命令的允許案例（正常流程，SPEC §4.4）
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as cmd from './commands.js';
 import { USERS, assertSucceeds, commit, dbAs, loadSeed, readRaw, setupEnv } from './helpers.js';
 
 const SC01 = { w: 'WS-SC01', c: 'CLASS-606-SC01' };
+const MULTI = 'ws_seed-teacher-multi';
 let env;
 
 before(async () => { env = await setupEnv('happy'); });
@@ -17,8 +18,7 @@ describe('允許：每個 W1-A 受控寫入', () => {
   it('workspace.bootstrap', async () => {
     await commit(dbAs(env, USERS.admin), (await cmd.allowlistAdd(env, USERS.admin, newTeacher.email)).writes);
     await assertSucceeds(commit(dbAs(env, newTeacher), cmd.bootstrap(newTeacher).writes));
-    const p = await readRaw(env, `principals/${newTeacher.uid}`);
-    assert.equal(p.homeWorkspaceId, 'ws_new-teacher');
+    assert.equal((await readRaw(env, `principals/${newTeacher.uid}`)).homeWorkspaceId, 'ws_new-teacher');
     assert.equal((await readRaw(env, 'workspaces/ws_new-teacher')).ownerUid, newTeacher.uid);
   });
 
@@ -27,7 +27,9 @@ describe('允許：每個 W1-A 受控寫入', () => {
     await assertSucceeds(commit(admin, (await cmd.allowlistAdd(env, USERS.admin, 'x@example.test', { note: '同事' })).writes));
     await assertSucceeds(commit(admin, (await cmd.allowlistRevoke(env, USERS.admin, 'x@example.test')).writes));
     await assertSucceeds(commit(admin, (await cmd.allowlistAdd(env, USERS.admin, 'x@example.test')).writes));
-    assert.equal((await readRaw(env, 'allowlist/x@example.test')).version, 3);
+    const entry = await readRaw(env, 'allowlist/x@example.test');
+    assert.equal(entry.version, 3);
+    assert.equal(entry.platformAdmin, false);
   });
 
   it('principal.disable', async () => {
@@ -44,20 +46,7 @@ describe('允許：每個 W1-A 受控寫入', () => {
     const cls = await readRaw(env, `workspaces/${w}/classes/C701`);
     assert.equal(cls.status, 'archived');
     assert.equal(cls.version, 3);
-  });
-
-  it('invite.create、invite.accept、member.remove、再次邀請與接受、invite.revoke', async () => {
-    const owner = dbAs(env, USERS.sc01);
-    await assertSucceeds(commit(owner, (await cmd.inviteCreate(env, USERS.sc01, { ...SC01, email: USERS.nobody.email })).writes));
-    await assertSucceeds(commit(dbAs(env, USERS.nobody), (await cmd.inviteAccept(env, USERS.nobody, SC01)).writes));
-    await assertSucceeds(commit(owner, (await cmd.memberRemove(env, USERS.sc01, { ...SC01, memberUid: USERS.nobody.uid })).writes));
-    await assertSucceeds(commit(owner, (await cmd.inviteCreate(env, USERS.sc01, { ...SC01, email: USERS.nobody.email, rolePreset: 'homeroom_teacher' })).writes));
-    await assertSucceeds(commit(dbAs(env, USERS.nobody), (await cmd.inviteAccept(env, USERS.nobody, SC01)).writes));
-    const m = await readRaw(env, `workspaces/WS-SC01/classes/CLASS-606-SC01/members/${USERS.nobody.uid}`);
-    assert.equal(m.status, 'active');
-    assert.equal(m.rolePreset, 'homeroom_teacher');
-    await assertSucceeds(commit(owner, (await cmd.inviteCreate(env, USERS.sc01, { ...SC01, email: 'later@example.test' })).writes));
-    await assertSucceeds(commit(owner, (await cmd.inviteRevoke(env, USERS.sc01, { ...SC01, email: 'later@example.test' })).writes));
+    assert.equal(cls.teachingRole, 'subject_teacher');
   });
 
   it('roster.add、roster.deactivate、roster.changeSeat', async () => {
@@ -67,5 +56,31 @@ describe('允許：每個 W1-A 受控寫入', () => {
     await assertSucceeds(commit(db, (await cmd.rosterDeactivate(env, USERS.sc01, { ...SC01, enrollmentId: 'E-NEW-16' })).writes));
     await assertSucceeds(commit(db, (await cmd.rosterChangeSeat(env, USERS.sc01, { ...SC01, oldEnrollmentId: 'E-NEW-17', newEnrollmentId: 'E-NEW-17b', newSeatNo: 20 })).writes));
     assert.equal((await readRaw(env, 'workspaces/WS-SC01/classes/CLASS-606-SC01/meta/roster')).version, 4);
+  });
+
+  it('schedule.update（建立與修改）', async () => {
+    const db = dbAs(env, USERS.sc01);
+    const p = { 1: { count: 7, amLastPeriod: 4 }, 3: { count: 4, amLastPeriod: 4 } };
+    await assertSucceeds(commit(db, (await cmd.scheduleUpdate(env, USERS.sc01, { w: 'WS-SC01', periodsByWeekday: p })).writes));
+    await assertSucceeds(commit(db, (await cmd.scheduleUpdate(env, USERS.sc01, { w: 'WS-SC01', periodsByWeekday: { ...p, 5: { count: 6, amLastPeriod: 4 } }, reviewTime: '13:30' })).writes));
+    assert.equal((await readRaw(env, 'workspaces/WS-SC01/settings/schedule')).version, 2);
+  });
+
+  it('timetable.update（建立與修改）', async () => {
+    const db = dbAs(env, USERS.multi);
+    const slots = { '1-1': { classId: 'CLASS-701-M', subject: '國文' } };
+    await assertSucceeds(commit(db, (await cmd.timetableUpdate(env, USERS.multi, { w: MULTI, termId: '115-2', slots })).writes));
+    await assertSucceeds(commit(db, (await cmd.timetableUpdate(env, USERS.multi, { w: MULTI, termId: '115-1', slots })).writes));
+    assert.equal((await readRaw(env, `workspaces/${MULTI}/timetables/115-1`)).version, 2);
+  });
+
+  it('timetableChange.update（建立與修改）', async () => {
+    const db = dbAs(env, USERS.multi);
+    const changes = [
+      { period: 3, action: 'replace', classId: 'CLASS-701-M', subject: '國文', note: '與王老師對調' },
+      { period: 5, action: 'cancel', classId: null, subject: null, note: '' },
+    ];
+    await assertSucceeds(commit(db, (await cmd.timetableChangeUpdate(env, USERS.multi, { w: MULTI, date: '2026-12-01', changes })).writes));
+    await assertSucceeds(commit(db, (await cmd.timetableChangeUpdate(env, USERS.multi, { w: MULTI, date: '2026-12-01', changes: [] })).writes));
   });
 });

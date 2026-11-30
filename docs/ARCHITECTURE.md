@@ -1,6 +1,7 @@
 # ARCHITECTURE｜系統架構、資料模型與權限（Spark 版）
 
-> 版本：A1.1（草案）　｜　更新：2026-11-30
+> 版本：A1.3（草案）　｜　更新：2026-11-30
+> A1.3：M1 實作後補上欄位細節、收據讀取（D-37）、平台管理者標記（D-38）與 §6.1 樣板細節。
 > A1.2：負責人決定班級不共用（D-33）、科任班依節次點名（D-34）、教師課表＋臨時調課（D-35）。
 > A1.1：負責人決定採用 **Firebase Spark（免費）方案**；寫入改為「網頁寫入＋Security Rules 驗證」（D-01），接受「被拒絕的嘗試不留稽核」（D-02）。見 `docs/HANDOFF.md` §3。
 > 標 **【待討論 Q-xx】** 的項目尚未決定；實作採用該項的「預設」。
@@ -83,11 +84,15 @@ workspaces/{wid}/auditLog/{operationId}                       成功操作的稽
 
 ### 4.1 主要欄位
 
-- **`allowlist/{emailLower}`**：`email`、`status`（`active`／`revoked`）、`addedBy`、`addedAt`、`note`。
+- **`allowlist/{emailLower}`**：`email`、`status`（`active`／`revoked`）、`platformAdmin`（bool；只能由本機管理程式設為 `true`，網頁新增一律 `false`；D-38）、`addedBy`、`addedAt`、`note`。
 - **`principals/{uid}`**：`status`（`active`／`disabled`）、`displayName`、`email`、`homeWorkspaceId`、`createdAt`。
 - **`workspaces/{wid}`**：`ownerUid`、`type`（`personal`）、`createdAt`。
-- **`classes/{cid}`**：`name`、`termId`（例如 `115-1`）、`teachingRole`（`homeroom_teacher`／`subject_teacher`）、`subject`（科任班必填）、`status`（`active`／`archived`）、`createdAt`、`version`。
-- **`settings/schedule`**：`periodsByWeekday`（`{1: {count: 7, amLastPeriod: 4}, 3: {count: 4, amLastPeriod: 4}, …}`；D-27）、`reviewTime`（預設 `"12:00"`；D-17）、`version`。
+- **`classes/{cid}`**：`workspaceId`、`classId`（與路徑一致）、`name`、`termId`（例如 `115-1`）、`teachingRole`（`homeroom_teacher`／`subject_teacher`，建立後不能改）、`subject`（科任班必填）、`status`（`active`／`archived`）、`createdAt`、`version`。
+- **`students/{studentId}`**（M1）：`studentId`、`workspaceId`、`displayName`、`status`、`createdAt`、`createdBy`。W1-A 不提供改名。
+- **`enrollments/{enrollmentId}`**（M1）：`enrollmentId`、`workspaceId`、`classId`、`studentId`、`seatNo`（1–999 整數）、`status`（`active`／`inactive`＝停用／`ended`＝調整座號後結束）、`validFrom`、`validToExclusive`、`createdBy`。
+- **`classes/{cid}/meta/roster`**（M1）：名冊版本，`workspaceId`、`classId`、`version`。所有名冊操作都以它為目標，同一班的名冊修改因此排成一列（兩個分頁同時匯入時，後送出的版本衝突）。
+- **共同欄位**（M1）：受控寫入的目標文件都有 `version`、`lastOperationId`、`updatedAt`、`updatedBy`；附帶文件（建立個人空間時的 `workspaces/{wid}`、匯入時的學生與在籍）也帶 `lastOperationId`（及 `updatedAt`、`updatedBy`）。
+- **`settings/schedule`**：`periodsByWeekday`（`{1: {count: 7, amLastPeriod: 4}, 3: {count: 4, amLastPeriod: 4}, …}`；D-27。星期 1–7＝ISO 星期一～日；`count` 1–10；`amLastPeriod` 0–`count`）、`reviewTime`（`HH:MM`，預設 `"12:00"`；D-17）、`version`。
 - **`revisions/{n}`**（文件 ID＝新版本號字串）：`revisionNo`、`previousVersion`、`newVersion`、`operationId`、`principalId`、`changedFields`、`before`、`after`、`committedAt`。
 - **`operationReceipts/{operationId}`**：`operationId`、`principalId`、`workspaceId`、`classId`、`commandType`、`targetType`、`targetId`、`expectedVersion`、`intent`、`status`（`committed`）、`previousVersion`、`currentVersion`、`committedAt`。
 - **`events/{operationId}`**：`eventType`、`sourceType`、`sourceId`、`sourceVersion`、`occurredAt`。
@@ -123,8 +128,9 @@ workspaces/{wid}/classes/{cid}/leaveRecords/{leaveId}         請假紀錄
 
 ### 4.1.3 教師課表（D-35）
 
-- **`timetables/{termId}`**：`termId`、`slots`（map：`"{星期}-{節次}" → {classId, subject}`）、`version`。每學期一份；一格只能放一個班。節數與上午／下午分界取自 `settings/schedule`。
-- **`timetableChanges/{date}`**：`date`、`changes[]`（`{period, action: replace|cancel|add, classId, subject, note}`）、`version`。臨時調課依日期記錄，**只影響當天**，不改學期課表。
+- **`timetables/{termId}`**：`termId`、`slots`（map：`"{星期}-{節次}" → {classId, subject}`；星期 1–7、節次 1–10）、`version`。每學期一份；一格只能放一個班。節數與上午／下午分界取自 `settings/schedule`。
+- **`timetableChanges/{date}`**：`date`（`YYYY-MM-DD`）、`changes[]`（`{period, action: replace|cancel|add, classId, subject, note}`；最多 10 筆，`cancel` 時 `classId`、`subject` 為 null）、`version`。臨時調課依日期記錄，**只影響當天**，不改學期課表。
+- **Rules 對課表與調課只檢查結構**（M1 實測）：Rules 沒有迴圈，逐格／逐筆展開檢查會超過每份文件 1000 個運算式的上限。課表只檢查格子的鍵；調課每筆只檢查欄位、節次與動作。`classId` 是否為自己的班、科目與備註內容由網頁端檢查（只影響主人自己的資料）。
 - **某一天的實際課表**＝學期課表中該星期的格子 → 套用當天的 `timetableChanges` → 排除上課日曆中的假日（補課日依日曆指定要比照星期幾）。
 - 用途：首頁「今天的課」、科任班的節次點名（D-34）、作業登記時預設科目。
 
@@ -163,9 +169,10 @@ workspaces/{wid}/classes/{cid}/leaveRecords/{leaveId}         請假紀錄
 
 ```text
 signedIn()            request.auth != null
-allowed()             allowlist/{email}.status == 'active' 且 request.auth.token.email_verified
+allowed()             allowlist/{email}.status == 'active' 且 request.auth.token.email_verified 且 Google 登入（M1）
 activePrincipal()     principals/{uid}.status == 'active'
 owner(w)              signedIn() && allowed() && activePrincipal() && workspaces/{w}.ownerUid == request.auth.uid
+isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存在 && allowlist/{email}.platformAdmin == true（D-38）
 ```
 
 - 預設全部拒絕；`get` 與 `list` 分開寫；`list` 只允許在自己的空間內。
@@ -206,12 +213,27 @@ owner(w)              signedIn() && allowed() && activePrincipal() && workspaces
 | `unavailable`、`deadline-exceeded`、`aborted`、網路中斷 | 結果尚未確認 |
 | `resource-exhausted` | 結果尚未確認＋「今日免費用量已用完」 |
 
-**查詢結果**：直接讀 `operationReceipts/{opId}`。Rules：`resource.data.principalId == uid` 且 `owner(resource.data.workspaceId)`；不存在與無權限都回 `permission-denied`。
+**查詢結果**：直接讀 `operationReceipts/{opId}`。Rules：已存在的收據需要 `resource.data.principalId == uid` 且 `owner(w)`。**不存在的收據只對 `owner(w)` 回「不存在」**，讓交易第 1 步能確認尚未提交；其他情況（別人的空間、未開通、白名單撤銷、帳號停用）一律 `permission-denied`（D-37）。網頁端把「不存在」與「無權限」顯示為同一狀態。
+
+**例外：第一次登入**（`workspace.bootstrap`）時個人空間還不存在，`owner(w)` 不成立，交易不能先讀收據；網頁端改以 `principals/{uid}` 是否存在判斷是否已建立。
 
 **注意事項**：
 
-- Rules 的 `get()`／`getAfter()` 次數必須控制在 20 次以內（五份文件合計）；Rules 測試要包含「計數接近上限」的案例。
+- Rules 的 `get()`／`getAfter()` 次數必須控制在 20 次以內（五份文件合計）；Rules 測試要包含「計數接近上限」的案例。M1 在 Emulator 實測：上限是一個請求 **20 份不同文件**，同一路徑重複存取不重算；另有每份文件 **1000 個運算式**的評估上限（見 §6.1）。
 - 「回應遺失」的 E2E 故障注入：Firestore SDK 走串流連線，不易用 `page.route` 攔截。改在資料存取層提供**只在測試建置啟用**的注入點（例如交易成功後丟出 `unavailable`），正式建置不含此程式。
+### 6.1 M1 實作的樣板細節
+
+- **收據是樞紐**：目標文件以 `lastOperationId` 指向收據；收據驗證目標的寫入後狀態（`lastOperationId`、`version`、`updatedAt == request.time`），並要求同一批寫入中有 revision、event、audit；event、audit、revision 各自驗證與收據一致。「在同一批寫入中」以時間欄位等於 `request.time` 證明，舊收據不能被重放。
+- **授權只在目標與附帶文件上檢查**（`owner(w)` 或 `isAdmin()`）；收據只做一致性檢查，但要求目標在同一批寫入中被改過。
+- **revision 路徑**：`{目標文件路徑}/revisions/{新版本號}`；`before`／`after` 必須等於目標寫入前後的完整內容，`changedFields` 必須等於實際變動的欄位。建立（版本 1）時 `before == null`、`changedFields == []`。
+- **收據位置**：空間內的操作放在該空間；平台管理者操作（白名單、停用帳號）放在管理者自己的個人空間（`classId == null`）。
+- **命令**（`commandType`）：`workspace.bootstrap`、`allowlist.add`、`allowlist.revoke`、`principal.disable`、`class.create`、`class.update`、`class.archive`、`roster.add`（匯入、貼上、手動新增；來源記在 `intent.source`）、`roster.deactivate`、`roster.changeSeat`、`schedule.update`、`timetable.update`、`timetableChange.update`。課表與調課每次送出整份文件（建立或更新）。
+- **平台管理者的保護**（D-38）：不能停用自己或其他平台管理者；不能撤銷自己或任何 `platformAdmin == true` 的白名單項目。
+- **名冊批次**：一個 `roster.add` 最多 200 人（405 份文件，低於 Firestore 單次 500 份寫入）；每筆學生與在籍只讀收據與空間主人，存取文件數不隨人數增加。
+- **運算式上限**：每份文件的規則最多評估 1000 個運算式（Emulator 實測）。每個規則依 `commandType` 或新狀態**分派**到單一分支；課表與調課只檢查結構（§4.1.3）。
+- **Rules 無法檢查的部分**（由網頁端與審查補足，只影響主人自己的資料）：同一班座號不重複、匯入的學生與在籍一一對應、課表格子與調課的內容。
+- **已知 SDK 行為**（Emulator 實測）：同一個 Firestore 實例讀取某文件被拒後，權限改變再讀同一文件仍被拒；新的實例才得到正確結果。M2／M3 需要處理（例如白名單新增後重新登入），並在正式環境另外確認。
+
 - 之後的功能（點名登記、作業狀態、成績）都套用同一樣板：current＋revision＋receipt＋event＋audit；若某類操作不需要收據，須在該批 SPEC 寫明理由並經負責人同意。
 
 ## 7. 技術選擇
@@ -255,7 +277,7 @@ docs/
    - Excel／CSV：上傳 → 預覽 → 對應欄位（座號、姓名、學號）→ 檢查重複座號與空白姓名 → 確認後分批寫入 `students` 與 `enrollments`。Excel 解析套件打包進網站，不從外部載入；檔案只在瀏覽器中處理，不上傳。
    - 貼上：每行「座號 姓名」，沿用舊網站格式。
 4. **備份**：擁有者匯出本班 JSON（可還原格式）與 Excel（可讀格式）。**還原只能用本機管理程式**，並先自動匯出還原前的資料。
-5. **本機管理程式**：Node＋Admin SDK，在 `admin/` 目錄。服務帳號金鑰只放在負責人電腦，**不得**進 Git（`.gitignore` 加上規則，CI 檢查）；每個指令先列出將要變動的內容，確認後才執行；預設 dry-run。
+5. **本機管理程式**：Node＋Admin SDK，在 `admin/` 目錄。新增平台管理者時同時寫入 `platformAdmins/{uid}` 與白名單的 `platformAdmin: true`（D-38）。服務帳號金鑰只放在負責人電腦，**不得**進 Git（`.gitignore` 加上規則，CI 檢查）；每個指令先列出將要變動的內容，確認後才執行；預設 dry-run。
 
 開發階段只用 `seed/` 載入程式（Emulator），不需要任何金鑰。
 
@@ -276,6 +298,7 @@ docs/
 | `stranger@example.test` | （新增） | ✗ | 不在白名單 |
 
 - seed 沿用 fixtures 的工作空間 ID（`WS-SC01`、`WS-A17`），以 `ownerUid` 標示主人；網頁新建的空間才使用 `ws_{uid}`。
+- **M1 現況**：無法存取 `class-management-next`，seed 的名冊（座號、姓名）是重新產生的虛構資料（`seed/data.js` 有註記），取得 fixtures 後再替換。
 
 - 每次 E2E 前清空 Emulator 並重新 seed。
 

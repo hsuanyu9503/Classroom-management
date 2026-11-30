@@ -6,6 +6,7 @@
 // 只沿用 fixtures 的工作空間與班級 ID（WS-SC01／CLASS-606-SC01、WS-A17／CLASS-606-A17）。
 // 取得 fixtures 後再替換名冊，並保留本註記。W1-A 不需要點名與請假資料（LV-007 在 W1-C 加入）。
 //
+// 班級不共用（D-33）：每個班只屬於所在空間的主人，沒有成員或邀請。
 // 文件格式與 firestore.rules 的受控寫入結果一致（version、lastOperationId、updatedAt、updatedBy），
 // 之後以網頁對這些文件做受控修改時才會通過 Rules。
 
@@ -21,20 +22,31 @@ export const SEED_USERS = Object.freeze([
 ]);
 
 export const SEED_CLASSES = Object.freeze([
-  { workspaceId: 'WS-SC01', classId: 'CLASS-606-SC01', ownerKey: 'sc01', name: 'SC01 606', termId: '115-1', subject: null, ownerTeachingRole: 'homeroom_teacher', rosterSize: 15, code: 'SC01' },
-  { workspaceId: 'WS-A17', classId: 'CLASS-606-A17', ownerKey: 'a17', name: 'A17 606', termId: '115-1', subject: null, ownerTeachingRole: 'homeroom_teacher', rosterSize: 15, code: 'A17' },
+  { ownerKey: 'sc01', workspaceId: 'WS-SC01', classId: 'CLASS-606-SC01', name: 'SC01 606', termId: '115-1', teachingRole: 'homeroom_teacher', subject: null, rosterSize: 15, code: 'SC01' },
+  { ownerKey: 'a17', workspaceId: 'WS-A17', classId: 'CLASS-606-A17', name: 'A17 606', termId: '115-1', teachingRole: 'homeroom_teacher', subject: null, rosterSize: 15, code: 'A17' },
+  // teacher.multi：自己的空間中有一個導師班、一個科任班（ARCHITECTURE §9）
+  { ownerKey: 'multi', workspaceId: 'ws_seed-teacher-multi', classId: 'CLASS-701-M', name: '701', termId: '115-1', teachingRole: 'homeroom_teacher', subject: null, rosterSize: 10, code: 'M701' },
+  { ownerKey: 'multi', workspaceId: 'ws_seed-teacher-multi', classId: 'CLASS-803-M', name: '803', termId: '115-1', teachingRole: 'subject_teacher', subject: '英語', rosterSize: 10, code: 'M803' },
 ]);
 
-// teacher.multi 受邀加入兩個班級（SC01 導師、A17 科任）
-export const SEED_INVITED = Object.freeze([
-  { classId: 'CLASS-606-SC01', memberKey: 'multi', rolePreset: 'homeroom_teacher' },
-  { classId: 'CLASS-606-A17', memberKey: 'multi', rolePreset: 'subject_teacher' },
-]);
+// teacher.multi 的節次設定與課表（星期一～五，每天 7 節、上午 4 節）
+export const SEED_SCHEDULE = Object.freeze({
+  ownerKey: 'multi',
+  periodsByWeekday: Object.fromEntries(['1', '2', '3', '4', '5'].map((d) => [d, { count: 7, amLastPeriod: 4 }])),
+  reviewTime: '12:00',
+});
 
-export const PRESET_CAPS = Object.freeze({
-  homeroom_teacher: ['attendance.read', 'attendance.write', 'attendance.revise', 'leave.read', 'leave.revise',
-    'leave.applicability.read', 'issue.read', 'roster.read'],
-  subject_teacher: ['attendance.read', 'leave.applicability.read', 'roster.read'],
+export const SEED_TIMETABLE = Object.freeze({
+  ownerKey: 'multi',
+  termId: '115-1',
+  slots: {
+    '1-1': { classId: 'CLASS-701-M', subject: '導師時間' },
+    '1-3': { classId: 'CLASS-803-M', subject: '英語' },
+    '2-2': { classId: 'CLASS-803-M', subject: '英語' },
+    '3-1': { classId: 'CLASS-701-M', subject: '國文' },
+    '4-5': { classId: 'CLASS-803-M', subject: '英語' },
+    '5-6': { classId: 'CLASS-701-M', subject: '班會' },
+  },
 });
 
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -53,8 +65,8 @@ export function buildSeed({ now }) {
   for (const u of SEED_USERS) {
     if (!u.allowlisted) continue;
     add(`allowlist/${u.email}`, {
-      email: u.email, status: 'active', note: '虛構測資', addedBy: byKey.admin.uid, addedAt: now,
-      version: 1, ...stamp(byKey.admin.uid),
+      email: u.email, status: 'active', platformAdmin: !!u.admin, note: '虛構測資', addedBy: byKey.admin.uid,
+      addedAt: now, version: 1, ...stamp(byKey.admin.uid),
     });
     add(`principals/${u.uid}`, {
       uid: u.uid, email: u.email, displayName: u.displayName, status: 'active',
@@ -72,30 +84,9 @@ export function buildSeed({ now }) {
     const c = cls.classId;
     const base = `workspaces/${w}/classes/${c}`;
     add(base, {
-      workspaceId: w, classId: c, ownerUid: owner.uid, name: cls.name, termId: cls.termId, subject: cls.subject,
-      ownerTeachingRole: cls.ownerTeachingRole, status: 'active', createdAt: now, version: 1, ...stamp(owner.uid),
+      workspaceId: w, classId: c, name: cls.name, termId: cls.termId, subject: cls.subject,
+      teachingRole: cls.teachingRole, status: 'active', createdAt: now, version: 1, ...stamp(owner.uid),
     });
-    const memberCommon = {
-      workspaceId: w, classId: c, rolePresetVersion: 's2b1-v2', status: 'active', validFrom: now,
-      validToExclusive: null, version: 1, className: cls.name, termId: cls.termId, subject: cls.subject,
-      ownerDisplayName: owner.displayName,
-    };
-    add(`${base}/members/${owner.uid}`, {
-      ...memberCommon, uid: owner.uid, email: owner.email, isOwner: true, rolePreset: cls.ownerTeachingRole,
-      capabilities: PRESET_CAPS[cls.ownerTeachingRole], createdBy: owner.uid, ...stamp(owner.uid),
-    });
-    for (const inv of SEED_INVITED.filter((i) => i.classId === c)) {
-      const m = byKey[inv.memberKey];
-      add(`${base}/invites/${m.email}`, {
-        email: m.email, workspaceId: w, classId: c, rolePreset: inv.rolePreset, status: 'accepted',
-        invitedBy: owner.uid, invitedAt: now, acceptedUid: m.uid, className: cls.name, termId: cls.termId,
-        subject: cls.subject, ownerDisplayName: owner.displayName, version: 2, ...stamp(m.uid),
-      });
-      add(`${base}/members/${m.uid}`, {
-        ...memberCommon, uid: m.uid, email: m.email, isOwner: false, rolePreset: inv.rolePreset,
-        capabilities: PRESET_CAPS[inv.rolePreset], createdBy: owner.uid, ...stamp(m.uid),
-      });
-    }
     add(`${base}/meta/roster`, { workspaceId: w, classId: c, version: 1, ...stamp(owner.uid) });
     for (let n = 1; n <= cls.rosterSize; n++) {
       const studentId = `STU-${cls.code}-${pad2(n)}`;
@@ -110,6 +101,14 @@ export function buildSeed({ now }) {
       });
     }
   }
+
+  const multi = byKey[SEED_SCHEDULE.ownerKey];
+  add(`workspaces/${multi.homeWorkspaceId}/settings/schedule`, {
+    periodsByWeekday: SEED_SCHEDULE.periodsByWeekday, reviewTime: SEED_SCHEDULE.reviewTime, version: 1, ...stamp(multi.uid),
+  });
+  add(`workspaces/${multi.homeWorkspaceId}/timetables/${SEED_TIMETABLE.termId}`, {
+    termId: SEED_TIMETABLE.termId, slots: SEED_TIMETABLE.slots, version: 1, ...stamp(multi.uid),
+  });
 
   return { users: SEED_USERS, docs };
 }

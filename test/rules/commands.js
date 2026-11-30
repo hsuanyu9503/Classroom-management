@@ -1,7 +1,6 @@
 // W1-A 的受控寫入命令（SPEC §4.4）。每個函式回傳 { opId, writes }，由測試決定是否竄改後送出。
 // 這些組裝方式也是 M2 資料存取層的參考。
 import { serverTimestamp } from 'firebase/firestore';
-import { PRESET_CAPS } from '../../seed/data.js';
 import { controlledWrite, readRaw } from './helpers.js';
 
 const ST = () => serverTimestamp();
@@ -46,7 +45,7 @@ export async function allowlistAdd(env, admin, email, { note = '' } = {}) {
     targetId: `allowlist/${email}`,
     targetPath: `allowlist/${email}`,
     before,
-    after: { ...(before ?? {}), email, status: 'active', note, addedBy: admin.uid, addedAt: ST() },
+    after: { platformAdmin: false, ...(before ?? {}), email, status: 'active', note, addedBy: admin.uid, addedAt: ST() },
     intent: { email },
   });
 }
@@ -82,8 +81,6 @@ export async function principalDisable(env, admin, targetUid) {
 }
 
 export async function classCreate(env, actor, { w, c, name = '701', termId = '115-1', subject = null, role = 'homeroom_teacher' }) {
-  const principal = await readRaw(env, `principals/${actor.uid}`);
-  const base = classBase(w, c);
   return controlledWrite({
     actorUid: actor.uid,
     w,
@@ -91,24 +88,10 @@ export async function classCreate(env, actor, { w, c, name = '701', termId = '11
     commandType: 'class.create',
     targetType: 'class',
     targetId: `classes/${c}`,
-    targetPath: base,
+    targetPath: classBase(w, c),
     before: null,
-    after: {
-      workspaceId: w, classId: c, ownerUid: actor.uid, name, termId, subject, ownerTeachingRole: role,
-      status: 'active', createdAt: ST(),
-    },
-    intent: { name, termId, subject, ownerTeachingRole: role },
-    extra: [
-      (op) => ({
-        path: `${base}/members/${actor.uid}`,
-        data: {
-          uid: actor.uid, email: actor.email, workspaceId: w, classId: c, isOwner: true, rolePreset: role,
-          rolePresetVersion: 's2b1-v2', capabilities: PRESET_CAPS[role] ?? [], status: 'active', validFrom: ST(),
-          validToExclusive: null, version: 1, createdBy: actor.uid, className: name, termId, subject,
-          ownerDisplayName: principal?.displayName ?? '', lastOperationId: op, updatedAt: ST(), updatedBy: actor.uid,
-        },
-      }),
-    ],
+    after: { workspaceId: w, classId: c, name, termId, subject, teachingRole: role, status: 'active', createdAt: ST() },
+    intent: { name, termId, subject, teachingRole: role },
   });
 }
 
@@ -143,94 +126,6 @@ export async function classArchive(env, actor, { w, c }) {
     before,
     after: { ...before, status: 'archived' },
     intent: {},
-  });
-}
-
-export async function inviteCreate(env, owner, { w, c, email, rolePreset = 'subject_teacher' }) {
-  const path = `${classBase(w, c)}/invites/${email}`;
-  const before = await readRaw(env, path);
-  const cls = await readRaw(env, classBase(w, c));
-  const principal = await readRaw(env, `principals/${owner.uid}`);
-  return controlledWrite({
-    actorUid: owner.uid,
-    w,
-    classId: c,
-    commandType: 'invite.create',
-    targetType: 'invite',
-    targetId: `classes/${c}/invites/${email}`,
-    targetPath: path,
-    before,
-    after: {
-      email, workspaceId: w, classId: c, rolePreset, status: 'pending', invitedBy: owner.uid, invitedAt: ST(),
-      acceptedUid: null, className: cls.name, termId: cls.termId, subject: cls.subject,
-      ownerDisplayName: principal.displayName,
-    },
-    intent: { email, rolePreset },
-  });
-}
-
-export async function inviteRevoke(env, owner, { w, c, email }) {
-  const path = `${classBase(w, c)}/invites/${email}`;
-  const before = await readRaw(env, path);
-  return controlledWrite({
-    actorUid: owner.uid,
-    w,
-    classId: c,
-    commandType: 'invite.revoke',
-    targetType: 'invite',
-    targetId: `classes/${c}/invites/${email}`,
-    targetPath: path,
-    before,
-    after: { ...before, status: 'revoked' },
-    intent: { email },
-  });
-}
-
-export async function inviteAccept(env, invitee, { w, c }) {
-  const email = invitee.email.toLowerCase();
-  const invPath = `${classBase(w, c)}/invites/${email}`;
-  const inv = await readRaw(env, invPath);
-  const memberPath = `${classBase(w, c)}/members/${invitee.uid}`;
-  const before = await readRaw(env, memberPath);
-  return controlledWrite({
-    actorUid: invitee.uid,
-    w,
-    classId: c,
-    commandType: 'invite.accept',
-    targetType: 'member',
-    targetId: `classes/${c}/members/${invitee.uid}`,
-    targetPath: memberPath,
-    before,
-    after: {
-      uid: invitee.uid, email: invitee.email, workspaceId: w, classId: c, isOwner: false, rolePreset: inv.rolePreset,
-      rolePresetVersion: 's2b1-v2', capabilities: PRESET_CAPS[inv.rolePreset], status: 'active', validFrom: ST(),
-      validToExclusive: null, createdBy: inv.invitedBy, className: inv.className, termId: inv.termId,
-      subject: inv.subject, ownerDisplayName: inv.ownerDisplayName,
-    },
-    intent: { email, inviteVersion: inv.version },
-    extra: [
-      (op) => ({
-        path: invPath,
-        data: { ...inv, status: 'accepted', acceptedUid: invitee.uid, version: inv.version + 1, lastOperationId: op, updatedAt: ST(), updatedBy: invitee.uid },
-      }),
-    ],
-  });
-}
-
-export async function memberRemove(env, owner, { w, c, memberUid }) {
-  const path = `${classBase(w, c)}/members/${memberUid}`;
-  const before = await readRaw(env, path);
-  return controlledWrite({
-    actorUid: owner.uid,
-    w,
-    classId: c,
-    commandType: 'member.remove',
-    targetType: 'member',
-    targetId: `classes/${c}/members/${memberUid}`,
-    targetPath: path,
-    before,
-    after: { ...before, status: 'revoked', validToExclusive: ST() },
-    intent: { memberUid },
   });
 }
 
@@ -323,5 +218,55 @@ export async function rosterChangeSeat(env, owner, { w, c, oldEnrollmentId, newE
         },
       }),
     ],
+  });
+}
+
+// ───────────── 節次設定、課表、調課（D-27、D-35） ─────────────
+
+export async function scheduleUpdate(env, owner, { w, periodsByWeekday, reviewTime = '12:00' }) {
+  const path = `workspaces/${w}/settings/schedule`;
+  const before = await readRaw(env, path);
+  return controlledWrite({
+    actorUid: owner.uid,
+    w,
+    commandType: 'schedule.update',
+    targetType: 'schedule',
+    targetId: 'settings/schedule',
+    targetPath: path,
+    before,
+    after: { ...(before ?? {}), periodsByWeekday, reviewTime },
+    intent: {},
+  });
+}
+
+export async function timetableUpdate(env, owner, { w, termId, slots }) {
+  const path = `workspaces/${w}/timetables/${termId}`;
+  const before = await readRaw(env, path);
+  return controlledWrite({
+    actorUid: owner.uid,
+    w,
+    commandType: 'timetable.update',
+    targetType: 'timetable',
+    targetId: `timetables/${termId}`,
+    targetPath: path,
+    before,
+    after: { ...(before ?? {}), termId, slots },
+    intent: { termId },
+  });
+}
+
+export async function timetableChangeUpdate(env, owner, { w, date, changes }) {
+  const path = `workspaces/${w}/timetableChanges/${date}`;
+  const before = await readRaw(env, path);
+  return controlledWrite({
+    actorUid: owner.uid,
+    w,
+    commandType: 'timetableChange.update',
+    targetType: 'timetableChange',
+    targetId: `timetableChanges/${date}`,
+    targetPath: path,
+    before,
+    after: { ...(before ?? {}), date, changes },
+    intent: { date },
   });
 }

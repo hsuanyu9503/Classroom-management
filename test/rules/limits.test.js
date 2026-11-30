@@ -38,16 +38,13 @@ describe('名冊匯入的批次大小', () => {
 });
 
 describe('存取文件數最多的操作', () => {
-  it('被移除後再次接受邀請（membership 更新＋邀請更新＋修訂 before）可以送出', async () => {
-    const owner = dbAs(env, USERS.sc01);
-    await commit(owner, (await cmd.memberRemove(env, USERS.sc01, { ...SC01, memberUid: USERS.multi.uid })).writes);
-    await commit(owner, (await cmd.inviteCreate(env, USERS.sc01, { ...SC01, email: USERS.multi.email })).writes);
-    await assertSucceeds(commit(dbAs(env, USERS.multi), (await cmd.inviteAccept(env, USERS.multi, SC01)).writes));
-  });
-
-  it('調整座號（舊在籍＋新在籍＋名冊版本）可以送出', async () => {
+  it('調整座號（舊在籍 get＋getAfter、新在籍、名冊版本前後、收據、事件、稽核、修訂）可以送出', async () => {
     await assertSucceeds(commit(dbAs(env, USERS.sc01), (await cmd.rosterChangeSeat(env, USERS.sc01, {
       ...SC01, oldEnrollmentId: 'ENR-SC01-03', newEnrollmentId: 'ENR-SC01-03b', newSeatNo: 30,
     })).writes));
+  });
+
+  it('平台管理者停用帳號（管理者白名單、principal 前後、platformAdmins、收據在管理者空間）可以送出', async () => {
+    await assertSucceeds(commit(dbAs(env, USERS.admin), (await cmd.principalDisable(env, USERS.admin, USERS.nobody.uid)).writes));
   });
 });

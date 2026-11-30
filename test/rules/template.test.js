@@ -1,5 +1,5 @@
 // SPEC §5 第 14 項：不符合受控寫入樣板的寫入全部被拒絕
-// （少一份文件、版本跳號、改到白名單外欄位、偽造身分、刪除、自我加入他人班級、提升自己角色）
+// （少一份文件、版本跳號、改到白名單外欄位、偽造身分、刪除、寫入他人空間、自稱平台管理者）
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import * as cmd from './commands.js';
@@ -8,7 +8,6 @@ import {
 } from './helpers.js';
 
 const SC01 = { w: 'WS-SC01', c: 'CLASS-606-SC01' };
-const A17 = { w: 'WS-A17', c: 'CLASS-606-A17' };
 const CLASS = /\/classes\/CLASS-606-SC01$/;
 let env;
 
@@ -28,14 +27,14 @@ describe('樣板：少一份文件', () => {
       await assertFails(commit(owner(), tamper.drop((await rename()).writes, re)));
     });
   }
-  it('建班時缺少擁有者 membership 時拒絕', async () => {
-    const { writes } = await cmd.classCreate(env, USERS.sc01, { w: 'WS-SC01', c: 'C9' });
-    await assertFails(commit(owner(), tamper.drop(writes, /\/members\//)));
+  it('第一次登入時缺少個人空間時拒絕', async () => {
+    const person = { uid: 'fresh', email: 'fresh@example.test', displayName: '新老師（虛構）' };
+    await commit(dbAs(env, USERS.admin), (await cmd.allowlistAdd(env, USERS.admin, person.email)).writes);
+    await assertFails(commit(dbAs(env, person), tamper.drop(cmd.bootstrap(person).writes, /^workspaces\/ws_fresh$/)));
   });
-  it('接受邀請時缺少邀請更新時拒絕', async () => {
-    await commit(owner(), (await cmd.inviteCreate(env, USERS.sc01, { ...SC01, email: USERS.nobody.email })).writes);
-    const { writes } = await cmd.inviteAccept(env, USERS.nobody, SC01);
-    await assertFails(commit(dbAs(env, USERS.nobody), tamper.drop(writes, /\/invites\//)));
+  it('調整座號時缺少新在籍時拒絕', async () => {
+    const { writes } = await cmd.rosterChangeSeat(env, USERS.sc01, { ...SC01, oldEnrollmentId: 'ENR-SC01-02', newEnrollmentId: 'N2', newSeatNo: 30 });
+    await assertFails(commit(owner(), tamper.drop(writes, /\/enrollments\/N2$/)));
   });
 });
 
@@ -76,10 +75,12 @@ describe('樣板：修訂內容', () => {
 });
 
 describe('樣板：白名單外欄位與命令不符', () => {
-  it('修改班級時改到 ownerUid 時拒絕', async () => {
+  it('修改班級時改到 createdAt 時拒絕', async () => {
     const { writes } = await rename();
-    const w2 = tamper.patch(writes, CLASS, (x) => ({ ...x, ownerUid: USERS.multi.uid }));
-    await assertFails(commit(owner(), tamper.patch(w2, REVISION, (x) => ({ ...x, after: { ...x.after, ownerUid: USERS.multi.uid } }))));
+    const { Timestamp } = await import('firebase/firestore');
+    const t = Timestamp.fromMillis(0);
+    const w2 = tamper.patch(writes, CLASS, (x) => ({ ...x, createdAt: t }));
+    await assertFails(commit(owner(), tamper.patch(w2, REVISION, (x) => ({ ...x, after: { ...x.after, createdAt: t } }))));
   });
   it('目標多一個未定義欄位時拒絕', async () => {
     const { writes } = await rename();
@@ -177,9 +178,6 @@ describe('樣板：刪除一律拒絕', () => {
     const db = owner();
     for (const p of [
       `workspaces/${SC01.w}/classes/${SC01.c}`,
-      `workspaces/${SC01.w}/classes/${SC01.c}/members/${USERS.multi.uid}`,
-      `workspaces/${SC01.w}/classes/${SC01.c}/members/${USERS.sc01.uid}`,
-      `workspaces/${SC01.w}/classes/${SC01.c}/invites/${USERS.multi.email}`,
       `workspaces/${SC01.w}/classes/${SC01.c}/meta/roster`,
       `workspaces/${SC01.w}/students/STU-SC01-01`,
       `workspaces/${SC01.w}/enrollments/ENR-SC01-01`,
@@ -210,39 +208,44 @@ describe('樣板：直接寫入（不經樣板）一律拒絕', () => {
   });
 });
 
-describe('自我加入他人班級、提升自己角色', () => {
-  it('沒有邀請時自己建立 membership', async () => {
-    const { writes } = await cmd.classCreate(env, USERS.nobody, { w: 'WS-A17', c: 'CLASS-606-A17' });
-    await assertFails(commit(dbAs(env, USERS.nobody), writes));
-    await assertFails(setDoc(doc(dbAs(env, USERS.nobody), `workspaces/${A17.w}/classes/${A17.c}/members/${USERS.nobody.uid}`), {
-      uid: USERS.nobody.uid, status: 'active', isOwner: false,
-    }));
+describe('寫入他人空間、自稱平台管理者', () => {
+  const others = [USERS.a17, USERS.multi, USERS.nobody];
+
+  it('其他老師送出別人空間的每一種操作都被拒絕', async () => {
+    for (const u of others) {
+      const db = dbAs(env, u);
+      await assertFails(commit(db, (await cmd.classCreate(env, u, { w: SC01.w, c: 'X9' })).writes));
+      await assertFails(commit(db, (await cmd.classUpdate(env, u, { ...SC01, name: 'x' })).writes));
+      await assertFails(commit(db, (await cmd.classArchive(env, u, SC01)).writes));
+      await assertFails(commit(db, (await cmd.rosterAdd(env, u, { ...SC01, students: [{ studentId: 'SX', enrollmentId: 'EX', displayName: '虛構', seatNo: 30 }] })).writes));
+      await assertFails(commit(db, (await cmd.rosterDeactivate(env, u, { ...SC01, enrollmentId: 'ENR-SC01-01' })).writes));
+      await assertFails(commit(db, (await cmd.scheduleUpdate(env, u, { w: SC01.w, periodsByWeekday: {} })).writes));
+      await assertFails(commit(db, (await cmd.timetableUpdate(env, u, { w: SC01.w, termId: '115-1', slots: {} })).writes));
+      await assertFails(commit(db, (await cmd.timetableChangeUpdate(env, u, { w: SC01.w, date: '2026-12-01', changes: [] })).writes));
+    }
   });
-  it('自己幫自己建立邀請再接受', async () => {
-    await assertFails(commit(dbAs(env, USERS.nobody), (await cmd.inviteCreate(env, USERS.nobody, { ...A17, email: USERS.nobody.email })).writes));
+
+  it('把收據、事件、稽核放在自己的空間，目標卻是別人的班級', async () => {
+    const { writes } = await cmd.classUpdate(env, USERS.nobody, { ...SC01, name: 'x' });
+    const mine = 'ws_seed-nobody';
+    const moved = writes.map((x) => ([RECEIPT, EVENT, AUDIT].some((re) => re.test(x.path))
+      ? { path: x.path.replace(`workspaces/${SC01.w}/`, `workspaces/${mine}/`), data: { ...x.data, workspaceId: mine } }
+      : x));
+    await assertFails(commit(dbAs(env, USERS.nobody), moved));
   });
-  it('受邀成員把自己改成擁有者或加 capability', async () => {
-    const path = `workspaces/${A17.w}/classes/${A17.c}/members/${USERS.multi.uid}`;
-    const db = dbAs(env, USERS.multi);
-    await assertFails(updateDoc(doc(db, path), { isOwner: true }));
-    await assertFails(updateDoc(doc(db, path), { capabilities: ['attendance.read', 'attendance.write'] }));
-    await assertFails(updateDoc(doc(db, path), { rolePreset: 'homeroom_teacher' }));
-  });
-  it('接受邀請時改成其他角色、擁有者或多加 capability', async () => {
-    await commit(owner(), (await cmd.inviteCreate(env, USERS.sc01, { ...SC01, email: USERS.nobody.email, rolePreset: 'subject_teacher' })).writes);
+
+  it('直接寫入別人空間的文件', async () => {
     const db = dbAs(env, USERS.nobody);
-    const m = /\/members\/[^/]+$/;
-    const base = (await cmd.inviteAccept(env, USERS.nobody, SC01)).writes;
-    const withMember = (fn) => {
-      const w2 = tamper.patch(base, m, fn);
-      return tamper.patch(w2, REVISION, (x) => ({ ...x, after: w2.find((y) => m.test(y.path) && !REVISION.test(y.path)).data }));
-    };
-    await assertFails(commit(db, withMember((x) => ({ ...x, rolePreset: 'homeroom_teacher', capabilities: ['attendance.read', 'attendance.write', 'attendance.revise', 'leave.read', 'leave.revise', 'leave.applicability.read', 'issue.read', 'roster.read'] }))));
-    await assertFails(commit(db, withMember((x) => ({ ...x, isOwner: true }))));
-    await assertFails(commit(db, withMember((x) => ({ ...x, capabilities: [...x.capabilities, 'class.manage'] }))));
-    await assertSucceeds(commit(db, base));
+    await assertFails(setDoc(doc(db, `workspaces/${SC01.w}/students/STU-X`), { studentId: 'STU-X' }));
+    await assertFails(updateDoc(doc(db, `workspaces/${SC01.w}`), { ownerUid: USERS.nobody.uid }));
+    await assertFails(setDoc(doc(db, `workspaces/${SC01.w}/settings/schedule`), { periodsByWeekday: {} }));
   });
-  it('擁有者把自己的擁有者身分移除、或移除自己', async () => {
-    await assertFails(commit(owner(), (await cmd.memberRemove(env, USERS.sc01, { ...SC01, memberUid: USERS.sc01.uid })).writes));
+
+  it('自稱平台管理者：自己建立 platformAdmins、把自己的白名單標成平台管理者', async () => {
+    const db = dbAs(env, USERS.nobody);
+    await assertFails(setDoc(doc(db, `platformAdmins/${USERS.nobody.uid}`), { uid: USERS.nobody.uid }));
+    await assertFails(updateDoc(doc(db, `allowlist/${USERS.nobody.email}`), { platformAdmin: true }));
+    await assertFails(commit(db, (await cmd.allowlistAdd(env, USERS.nobody, 'friend@example.test')).writes));
+    await assertFails(commit(db, (await cmd.principalDisable(env, USERS.nobody, USERS.sc01.uid)).writes));
   });
 });

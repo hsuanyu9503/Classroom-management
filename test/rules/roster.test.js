@@ -1,4 +1,4 @@
-// 名冊（students／enrollments／meta/roster）：W1-A 只有擁有者能讀寫（負責人 2026-11-30 決定）
+// 名冊（students／enrollments／meta/roster）：只有空間主人能讀寫（D-33）
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from 'firebase/firestore';
@@ -8,7 +8,6 @@ import {
 } from './helpers.js';
 
 const SC01 = { w: 'WS-SC01', c: 'CLASS-606-SC01' };
-const A17 = { w: 'WS-A17', c: 'CLASS-606-A17' };
 let env;
 
 before(async () => { env = await setupEnv('roster'); });
@@ -29,26 +28,18 @@ describe('名冊讀取', () => {
     await assertSucceeds(getDoc(doc(db, `workspaces/${SC01.w}/classes/${SC01.c}/meta/roster`)));
   });
 
-  it('拒絕：受邀成員（導師、科任）讀名冊（roster.read 未啟用）', async () => {
-    const db = dbAs(env, USERS.multi);
-    for (const x of [SC01, A17]) {
-      await assertFails(getDocs(query(collection(db, `workspaces/${x.w}/enrollments`), where('classId', '==', x.c))));
-      await assertFails(getDocs(collection(db, `workspaces/${x.w}/students`)));
-      await assertFails(getDoc(doc(db, `workspaces/${x.w}/students/STU-${x === SC01 ? 'SC01' : 'A17'}-01`)));
-      await assertFails(getDoc(doc(db, `workspaces/${x.w}/classes/${x.c}/meta/roster`)));
-    }
-  });
-
-  it('拒絕：平台管理者、非成員、其他班擁有者讀名冊', async () => {
-    for (const u of [USERS.admin, USERS.nobody, USERS.a17]) {
+  it('拒絕：平台管理者、其他老師讀名冊', async () => {
+    for (const u of [USERS.admin, USERS.nobody, USERS.a17, USERS.multi]) {
       await assertFails(getDocs(collection(dbAs(env, u), `workspaces/${SC01.w}/students`)));
       await assertFails(getDoc(doc(dbAs(env, u), `workspaces/${SC01.w}/enrollments/ENR-SC01-01`)));
+      await assertFails(getDocs(query(collection(dbAs(env, u), `workspaces/${SC01.w}/enrollments`), where('classId', '==', SC01.c))));
+      await assertFails(getDoc(doc(dbAs(env, u), `workspaces/${SC01.w}/classes/${SC01.c}/meta/roster`)));
     }
   });
 });
 
 describe('roster.add（匯入、貼上、新增學生）', () => {
-  it('拒絕：受邀成員修改名冊（SPEC §5 第 6 項）', async () => {
+  it('拒絕：其他老師修改名冊', async () => {
     await assertFails(commit(dbAs(env, USERS.multi), (await cmd.rosterAdd(env, USERS.multi, { ...SC01, students: [one()] })).writes));
   });
 
@@ -98,7 +89,7 @@ describe('roster.add（匯入、貼上、新增學生）', () => {
 });
 
 describe('roster.deactivate、roster.changeSeat', () => {
-  it('拒絕：受邀成員停用學生、調整座號', async () => {
+  it('拒絕：其他老師停用學生、調整座號', async () => {
     await assertFails(commit(dbAs(env, USERS.multi), (await cmd.rosterDeactivate(env, USERS.multi, { ...SC01, enrollmentId: 'ENR-SC01-01' })).writes));
     await assertFails(commit(dbAs(env, USERS.multi), (await cmd.rosterChangeSeat(env, USERS.multi, { ...SC01, oldEnrollmentId: 'ENR-SC01-01', newEnrollmentId: 'N1', newSeatNo: 40 })).writes));
   });

@@ -1,18 +1,19 @@
 rules_version = '2';
 
 // Classroom Management｜Firestore Security Rules（W1-A，M1）
-// 依據：docs/ARCHITECTURE.md §4（資料模型）、§5（權限）、§6（受控寫入樣板）。
+// 依據：docs/ARCHITECTURE.md §4（資料模型）、§5（權限，D-33 班級不共用）、§6（受控寫入樣板）。
 //
 // 原則
+// - 只有一條授權規則：owner(w)＝已開通、未停用、且是 workspaces/{w} 的主人（ARCHITECTURE §5.2）。
+//   不是主人一律拒絕；沒有成員、邀請或任何跨空間的讀取路徑（D-33）。
 // - 預設全部拒絕；任何文件的 delete 一律拒絕。
 // - 正式修改只能透過「受控寫入樣板」：同一批寫入（交易或批次）中，
 //   目標文件＋revision＋operationReceipt＋event＋auditLog 一起寫入，彼此以 getAfter() 互相驗證。
 //   收據是樞紐：目標文件指向收據（lastOperationId），收據再驗證目標、revision、event、audit 都在同一批寫入中。
 //   「在同一批寫入中」以 committedAt／updatedAt == request.time 證明。
-// - 平台管理者只能管理 allowlist 與 principals.status，沒有讀取任何班級資料的路徑（D-06）。
-// - 名冊（students／enrollments）在 W1-A 只有擁有者能讀（負責人 2026-11-30 決定）；roster.read 不啟用。
-// - get()／exists()／getAfter() 次數：Emulator 實測一個請求最多 20 份「不同」文件，同一路徑重複存取不重算。
-//   每個操作都設計成只讀固定的少數文件，與名冊筆數無關（見 test/rules/limits.test.js）。
+// - 平台管理者只能管理 allowlist 與 principals.status，沒有讀取任何空間資料的路徑（D-06）。
+// - 上限（Emulator 實測）：一個請求最多存取 20 份「不同」文件（同一路徑重複存取不重算）；
+//   每份文件的規則最多評估 1000 個運算式。每個規則依 commandType 或新狀態分派到單一分支。
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -20,25 +21,21 @@ service cloud.firestore {
     // ───────────────────────── 常數 ─────────────────────────
 
     function roles() { return ['homeroom_teacher', 'subject_teacher']; }
-    function rolePresetVersion() { return 's2b1-v2'; }
-
-    // 第一層：班級擁有者 capability（D-05，啟用）
-    function ownerCaps() { return ['class.manage', 'class.members.manage', 'roster.manage', 'export.class']; }
-
-    // 第二層：教學角色 preset（ARCHITECTURE §5.1）
-    function presetCaps(role) {
-      return role == 'homeroom_teacher'
-        ? ['attendance.read', 'attendance.write', 'attendance.revise', 'leave.read', 'leave.revise',
-           'leave.applicability.read', 'issue.read', 'roster.read']
-        : role == 'subject_teacher'
-          ? ['attendance.read', 'leave.applicability.read', 'roster.read']
-          : [];
-    }
-
-    // W1-A 沒有啟用任何教學 capability（點名與請假在 W1-C 啟用；roster.read 依負責人決定不啟用）。
-    function enabledTeachingCaps() { return []; }
-
     function maxRosterBatch() { return 200; }
+    function maxPeriods() { return 10; }
+    function maxChangesPerDay() { return 10; }
+    function weekdays() { return ['1', '2', '3', '4', '5', '6', '7']; }  // ISO：1＝星期一…7＝星期日
+
+    // 課表格子的鍵：「{星期}-{節次}」，星期 1–7、節次 1–10
+    function slotKeys() {
+      return ['1-1', '1-2', '1-3', '1-4', '1-5', '1-6', '1-7', '1-8', '1-9', '1-10',
+              '2-1', '2-2', '2-3', '2-4', '2-5', '2-6', '2-7', '2-8', '2-9', '2-10',
+              '3-1', '3-2', '3-3', '3-4', '3-5', '3-6', '3-7', '3-8', '3-9', '3-10',
+              '4-1', '4-2', '4-3', '4-4', '4-5', '4-6', '4-7', '4-8', '4-9', '4-10',
+              '5-1', '5-2', '5-3', '5-4', '5-5', '5-6', '5-7', '5-8', '5-9', '5-10',
+              '6-1', '6-2', '6-3', '6-4', '6-5', '6-6', '6-7', '6-8', '6-9', '6-10',
+              '7-1', '7-2', '7-3', '7-4', '7-5', '7-6', '7-7', '7-8', '7-9', '7-10'];
+    }
 
     // ───────────────────────── 路徑 ─────────────────────────
 
@@ -48,8 +45,6 @@ service cloud.firestore {
     function adminPath(u) { return /databases/$(database)/documents/platformAdmins/$(u); }
     function wsPath(w) { return /databases/$(database)/documents/workspaces/$(w); }
     function classPath(w, c) { return /databases/$(database)/documents/workspaces/$(w)/classes/$(c); }
-    function memberPath(w, c, u) { return /databases/$(database)/documents/workspaces/$(w)/classes/$(c)/members/$(u); }
-    function invitePath(w, c, e) { return /databases/$(database)/documents/workspaces/$(w)/classes/$(c)/invites/$(e); }
     function enrollmentPath(w, en) { return /databases/$(database)/documents/workspaces/$(w)/enrollments/$(en); }
     function receiptPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/operationReceipts/$(op); }
     function eventPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/events/$(op); }
@@ -68,7 +63,7 @@ service cloud.firestore {
         : path(docs() + 'workspaces/' + w + '/' + r.targetId + '/revisions/' + string(r.currentVersion));
     }
 
-    // ───────────────────────── 身分 ─────────────────────────
+    // ───────────────────────── 身分（ARCHITECTURE §5.2） ─────────────────────────
 
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
@@ -82,61 +77,37 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
+    function allowlistEntry() { return get(allowlistPath(emailKey())).data; }
+
     // 白名單內（allowlist/{emailLower}.status == 'active'）
     function allowed() {
       return verifiedGoogle()
         && exists(allowlistPath(emailKey()))
-        && get(allowlistPath(emailKey())).data.status == 'active';
+        && allowlistEntry().status == 'active';
     }
 
     function principal() { return get(principalPath(uid())).data; }
 
-    // 已開通且未停用的使用者：所有讀寫的前提
-    function user() {
-      return allowed()
-        && exists(principalPath(uid()))
-        && principal().status == 'active';
+    function activePrincipal() {
+      return exists(principalPath(uid())) && principal().status == 'active';
     }
 
-    function isAdmin() { return user() && exists(adminPath(uid())); }
+    function user() { return allowed() && activePrincipal(); }
 
-    // 使用者自己的個人空間（收據放在這裡：建立個人空間、管理者操作）
-    function actorHome() { return getAfter(principalPath(uid())).data.homeWorkspaceId; }
-
-    function isWorkspaceOwner(w) {
+    // 唯一的授權規則：空間主人
+    function owner(w) {
       return user() && exists(wsPath(w)) && get(wsPath(w)).data.ownerUid == uid();
     }
 
-    function activeMemberData(m, w, c) {
-      return m.uid == uid()
-        && m.workspaceId == w
-        && m.classId == c
-        && m.status == 'active'
-        && m.isOwner is bool
-        && m.rolePreset in roles()
-        && m.capabilities is list
-        && m.validFrom is timestamp
-        && m.validFrom <= request.time
-        && (m.validToExclusive == null || request.time < m.validToExclusive);
-    }
-
-    function activeMember(w, c) {
+    // 平台管理者：platformAdmins/{uid} 存在，且自己的白名單項目標記 platformAdmin（兩者都只能由本機管理程式設定）
+    function isAdmin() {
       return user()
-        && exists(memberPath(w, c, uid()))
-        && activeMemberData(get(memberPath(w, c, uid())).data, w, c);
+        && exists(adminPath(uid()))
+        && allowlistEntry().get('platformAdmin', false) == true;
     }
 
-    function isClassOwner(w, c) {
-      return activeMember(w, c) && get(memberPath(w, c, uid())).data.isOwner == true;
-    }
-
-    // 有效 capability＝（擁有者 capability，若 isOwner）∪（capabilities ∩ preset ∩ 已啟用）
-    function can(w, c, cap) {
-      let m = get(memberPath(w, c, uid())).data;
-      return activeMember(w, c)
-        && ((m.isOwner == true && cap in ownerCaps())
-            || (cap in m.capabilities && cap in presetCaps(m.rolePreset) && cap in enabledTeachingCaps()));
-    }
+    // 使用者自己的個人空間（收據放在這裡：建立個人空間、管理者操作）
+    function actorHome() { return getAfter(principalPath(uid())).data.homeWorkspaceId; }
 
     function classActive(w, c) { return get(classPath(w, c)).data.status == 'active'; }
 
@@ -145,12 +116,15 @@ service cloud.firestore {
     function d() { return request.resource.data; }
     function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function exactKeys(keys) { return d().keys().hasAll(keys) && d().keys().hasOnly(keys); }
+    function mapExactKeys(m, keys) { return m.keys().hasAll(keys) && m.keys().hasOnly(keys); }
     function onlyChanged(keys) { return changedKeys().hasOnly(keys); }
 
     function nonBlank(s, maxLen) {
       return s is string && s.size() >= 1 && s.size() <= maxLen && s.matches('.*\\S.*');
     }
     function validId(s) { return s is string && s.matches('^[A-Za-z0-9_-]{1,64}$'); }
+    function validTermId(s) { return s is string && s.matches('^[0-9]{3}-[12]$'); }
+    function validDate(s) { return s is string && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'); }
     function validEmailKey(e) {
       return e is string && e.size() <= 254 && e == e.lower() && e.matches('^[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$');
     }
@@ -165,8 +139,9 @@ service cloud.firestore {
         && d().updatedBy == uid();
     }
     function versionNext() { return d().version == resource.data.version + 1; }
+    function created() { return d().version == 1; }
 
-    // 取得本次操作的收據（lastOperationId），並確認是本請求、本人建立
+    // 本次操作的收據（lastOperationId），並確認是本請求、本人建立
     function opIn(w) { return getAfter(receiptPath(w, d().lastOperationId)).data; }
     function opOk(r, type, targetType, targetId) {
       return r.committedAt == request.time
@@ -189,40 +164,41 @@ service cloud.firestore {
       allow get: if (verifiedGoogle() && e == emailKey()) || isAdmin();
       allow list: if isAdmin();
 
+      // 網頁新增的項目一律 platformAdmin == false；平台管理者只能由本機管理程式設定（D-07）
       allow create: if isAdmin()
         && validEmailKey(e)
-        && exactKeys(['email', 'status', 'note', 'addedBy', 'addedAt',
+        && exactKeys(['email', 'status', 'platformAdmin', 'note', 'addedBy', 'addedAt',
                       'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
         && d().email == e
         && d().status == 'active'
+        && d().platformAdmin == false
         && d().note is string && d().note.size() <= 200
         && d().addedBy == uid()
         && d().addedAt == request.time
-        && d().version == 1
+        && created()
         && stamped()
         && opOk(opIn(actorHome()), 'allowlist.add', 'allowlist', 'allowlist/' + e)
         && opCreates(opIn(actorHome()));
 
+      // 依新狀態分派：active＝重新加入、revoked＝撤銷
       allow update: if isAdmin()
         && versionNext()
         && stamped()
         && opUpdates(opIn(actorHome()))
         && (d().status == 'active'
-          // 重新加入（revoked → active）
           ? (resource.data.status == 'revoked'
-            && d().status == 'active'
             && onlyChanged(['status', 'note', 'addedBy', 'addedAt', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
             && d().note is string && d().note.size() <= 200
             && d().addedBy == uid()
             && d().addedAt == request.time
             && opOk(opIn(actorHome()), 'allowlist.add', 'allowlist', 'allowlist/' + e))
-          // 撤銷（active → revoked）；不能撤銷自己
+          // 撤銷：不能撤銷自己或任何平台管理者
           : (resource.data.status == 'active'
             && d().status == 'revoked'
             && e != emailKey()
+            && resource.data.get('platformAdmin', false) == false
             && onlyChanged(['status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-            && opOk(opIn(actorHome()), 'allowlist.revoke', 'allowlist', 'allowlist/' + e))
-        );
+            && opOk(opIn(actorHome()), 'allowlist.revoke', 'allowlist', 'allowlist/' + e)));
 
       allow delete: if false;
 
@@ -248,7 +224,7 @@ service cloud.firestore {
         && d().status == 'active'
         && d().homeWorkspaceId == 'ws_' + u
         && d().createdAt == request.time
-        && d().version == 1
+        && created()
         && stamped()
         && opOk(opIn('ws_' + u), 'workspace.bootstrap', 'principal', 'principals/' + u)
         && opCreates(opIn('ws_' + u));
@@ -324,27 +300,30 @@ service cloud.firestore {
         && existsAfter(auditPath(w, op));
     }
 
-    function intentKeys(keys) { return d().intent.keys().hasAll(keys) && d().intent.keys().hasOnly(keys); }
+    function intentKeys(keys) { return mapExactKeys(d().intent, keys); }
     function classTarget(c, suffix) { return d().classId == c && d().targetId == 'classes/' + c + suffix; }
+    function spaceTarget(type, targetId) {
+      return d().classId == null && d().targetType == type && d().targetId == targetId;
+    }
 
-    // 依 commandType 分派：只評估該命令的檢查（避免超過每份文件 1000 個運算式的上限）
+    // 依 commandType 分派：只評估該命令的檢查
     function receiptCommand(w, op) {
       let t = d().commandType;
+      let i = d().intent;
       return t == 'workspace.bootstrap' ? rcBootstrap(w, op)
         : (t == 'allowlist.add' || t == 'allowlist.revoke') ? rcAllowlist(w)
         : t == 'principal.disable' ? rcPrincipalDisable(w)
-        : t == 'class.create' ? rcClassCreate(w, op, d().classId, d().intent)
-        : t == 'class.update' ? rcClassUpdate(w, d().classId, d().intent)
+        : t == 'class.create' ? rcClassCreate(w, d().classId, i)
+        : t == 'class.update' ? rcClassUpdate(w, d().classId, i)
         : t == 'class.archive' ? (d().targetType == 'class' && classTarget(d().classId, '') && intentKeys([]))
-        : t == 'invite.create' ? rcInviteCreate(w, d().classId, d().intent)
-        : t == 'invite.revoke' ? (d().targetType == 'invite' && intentKeys(['email'])
-                                  && classTarget(d().classId, '/invites/' + d().intent.email))
-        : t == 'invite.accept' ? rcInviteAccept(w, op, d().classId, d().intent)
-        : t == 'member.remove' ? (d().targetType == 'member' && intentKeys(['memberUid'])
-                                  && classTarget(d().classId, '/members/' + d().intent.memberUid))
-        : t == 'roster.add' ? rcRosterAdd(d().classId, d().intent)
-        : t == 'roster.deactivate' ? rcRosterDeactivate(w, op, d().classId, d().intent)
-        : t == 'roster.changeSeat' ? rcRosterChangeSeat(w, op, d().classId, d().intent)
+        : t == 'roster.add' ? rcRosterAdd(d().classId, i)
+        : t == 'roster.deactivate' ? rcRosterDeactivate(w, op, d().classId, i)
+        : t == 'roster.changeSeat' ? rcRosterChangeSeat(w, op, d().classId, i)
+        : t == 'schedule.update' ? (spaceTarget('schedule', 'settings/schedule') && intentKeys([]))
+        : t == 'timetable.update' ? (intentKeys(['termId'])
+                                     && spaceTarget('timetable', 'timetables/' + i.termId))
+        : t == 'timetableChange.update' ? (intentKeys(['date'])
+                                           && spaceTarget('timetableChange', 'timetableChanges/' + i.date))
         : false;
     }
 
@@ -362,33 +341,27 @@ service cloud.firestore {
     // 平台管理者：白名單新增／撤銷（收據放在管理者自己的個人空間）
     function rcAllowlist(w) {
       return w == actorHome()
-        && d().classId == null
-        && d().targetType == 'allowlist'
         && intentKeys(['email'])
-        && d().targetId == 'allowlist/' + d().intent.email;
+        && spaceTarget('allowlist', 'allowlist/' + d().intent.email);
     }
 
     function rcPrincipalDisable(w) {
       return w == actorHome()
-        && d().classId == null
-        && d().targetType == 'principal'
         && intentKeys(['targetUid'])
-        && d().targetId == 'principals/' + d().intent.targetUid;
+        && spaceTarget('principal', 'principals/' + d().intent.targetUid);
     }
 
-    // 建班：班級＋擁有者 membership
-    function rcClassCreate(w, op, c, i) {
+    function rcClassCreate(w, c, i) {
       let cls = getAfter(classPath(w, c)).data;
       return validId(c)
         && d().targetType == 'class'
         && classTarget(c, '')
         && d().expectedVersion == 0
-        && intentKeys(['name', 'termId', 'subject', 'ownerTeachingRole'])
+        && intentKeys(['name', 'termId', 'subject', 'teachingRole'])
         && cls.name == i.name
         && cls.termId == i.termId
         && cls.subject == i.subject
-        && cls.ownerTeachingRole == i.ownerTeachingRole
-        && getAfter(memberPath(w, c, uid())).data.lastOperationId == op;
+        && cls.teachingRole == i.teachingRole;
     }
 
     function rcClassUpdate(w, c, i) {
@@ -399,24 +372,6 @@ service cloud.firestore {
         && cls.name == i.name
         && cls.termId == i.termId
         && cls.subject == i.subject;
-    }
-
-    function rcInviteCreate(w, c, i) {
-      return d().targetType == 'invite'
-        && intentKeys(['email', 'rolePreset'])
-        && classTarget(c, '/invites/' + i.email)
-        && getAfter(invitePath(w, c, i.email)).data.rolePreset == i.rolePreset;
-    }
-
-    // 接受邀請：membership（目標）＋邀請改為 accepted
-    function rcInviteAccept(w, op, c, i) {
-      let inv = getAfter(invitePath(w, c, i.email)).data;
-      return d().targetType == 'member'
-        && classTarget(c, '/members/' + uid())
-        && intentKeys(['email', 'inviteVersion'])
-        && i.email == emailKey()
-        && inv.lastOperationId == op
-        && inv.version == i.inviteVersion + 1;
     }
 
     // 名冊：目標是 classes/{c}/meta/roster（版本把同一班的名冊操作排成一列）
@@ -455,10 +410,46 @@ service cloud.firestore {
         && getAfter(enrollmentPath(w, i.newEnrollmentId)).data.lastOperationId == op;
     }
 
+    // ───────────────────────── 課表與節次的欄位（D-27、D-35） ─────────────────────────
+
+    // settings/schedule.periodsByWeekday：{ "1": {count, amLastPeriod}, … }
+    function weekdayOk(m, k) {
+      return !(k in m)
+        || (m[k] is map
+            && mapExactKeys(m[k], ['count', 'amLastPeriod'])
+            && m[k].count is int && m[k].count >= 1 && m[k].count <= maxPeriods()
+            && m[k].amLastPeriod is int && m[k].amLastPeriod >= 0 && m[k].amLastPeriod <= m[k].count);
+    }
+    function periodsByWeekdayOk(m) {
+      return m is map
+        && m.keys().hasOnly(weekdays())
+        && weekdayOk(m, '1') && weekdayOk(m, '2') && weekdayOk(m, '3') && weekdayOk(m, '4')
+        && weekdayOk(m, '5') && weekdayOk(m, '6') && weekdayOk(m, '7');
+    }
+
+    // timetables.slots：{ "{星期}-{節次}": {classId, subject} }；map 結構保證一格只有一個值。
+    // Rules 沒有迴圈；逐格展開檢查 70 格會超過每份文件 1000 個運算式的上限（實測：連 1 格的課表都被拒），
+    // 所以只檢查格子的鍵。格子內容（classId 是自己的班、科目）由網頁端檢查（只影響主人自己的資料）。
+
+    // timetableChanges.changes：[{period, action, classId, subject, note}]，最多 10 筆（每節至多一筆）。
+    // Rules 沒有迴圈，逐筆展開；受 1000 個運算式上限限制（實測完整檢查只容得下 4 筆），
+    // 每筆只檢查欄位、節次與動作。classId／subject／note 的內容由網頁端檢查（只影響主人自己的資料）。
+    function changeEntryOk(e) {
+      return e is map
+        && mapExactKeys(e, ['period', 'action', 'classId', 'subject', 'note'])
+        && e.period in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        && e.action in ['replace', 'cancel', 'add'];
+    }
+    function changeAt(l, i) { return l.size() <= i || changeEntryOk(l[i]); }
+    function changesOk(l) {
+      return l is list && l.size() <= maxChangesPerDay()
+        && changeAt(l, 0) && changeAt(l, 1) && changeAt(l, 2) && changeAt(l, 3) && changeAt(l, 4) && changeAt(l, 5) && changeAt(l, 6) && changeAt(l, 7) && changeAt(l, 8) && changeAt(l, 9);
+    }
+
     // ───────────────────────── 個人空間 ─────────────────────────
 
     match /workspaces/{w} {
-      allow get: if user() && resource.data.ownerUid == uid();
+      allow get: if owner(w);
       allow list: if false;
 
       allow create: if allowed()
@@ -472,14 +463,10 @@ service cloud.firestore {
 
       allow update, delete: if false;
 
-      // 收據：本人且仍有權限才能讀已存在的收據；不存在的收據回「不存在」，
-      // 讓交易第 1 步能確認尚未提交（負責人 2026-11-30 決定）。
+      // 收據：只有空間主人能讀；已存在的收據還要是本人的。
+      // 不存在的收據只對空間主人回「不存在」，讓交易第 1 步能確認尚未提交；其他情況一律 permission-denied。
       match /operationReceipts/{op} {
-        allow get: if (resource == null && allowed())
-          || (resource != null
-              && user()
-              && resource.data.principalId == uid()
-              && (resource.data.classId == null || activeMember(w, resource.data.classId)));
+        allow get: if owner(w) && (resource == null || resource.data.principalId == uid());
         allow list: if false;
         allow create: if signedIn() && receiptCommon(w, op) && receiptCommand(w, op);
         allow update, delete: if false;
@@ -522,12 +509,120 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // ───────────── 學生與在籍（W1-A：只有擁有者讀寫） ─────────────
+      // ───────────── 節次與批改時間（settings/schedule） ─────────────
+
+      match /settings/{docId} {
+        allow get: if docId == 'schedule' && owner(w);
+        allow list: if false;
+
+        allow create: if docId == 'schedule'
+          && owner(w)
+          && exactKeys(['periodsByWeekday', 'reviewTime', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && periodsByWeekdayOk(d().periodsByWeekday)
+          && d().reviewTime is string && d().reviewTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && created()
+          && stamped()
+          && opOk(opIn(w), 'schedule.update', 'schedule', 'settings/schedule')
+          && opCreates(opIn(w));
+
+        allow update: if docId == 'schedule'
+          && owner(w)
+          && onlyChanged(['periodsByWeekday', 'reviewTime', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && periodsByWeekdayOk(d().periodsByWeekday)
+          && d().reviewTime is string && d().reviewTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && versionNext()
+          && stamped()
+          && opOk(opIn(w), 'schedule.update', 'schedule', 'settings/schedule')
+          && opUpdates(opIn(w));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn() && docId == 'schedule'
+            && revisionOk(w, 'settings/schedule', /databases/$(database)/documents/workspaces/$(w)/settings/schedule, n);
+          allow update, delete: if false;
+        }
+      }
+
+      // ───────────── 教師課表（timetables/{termId}，D-35） ─────────────
+
+      match /timetables/{termId} {
+        function timetableOk() {
+          return d().termId == termId
+            && d().slots is map
+            && d().slots.keys().hasOnly(slotKeys());
+        }
+
+        allow get, list: if owner(w);
+
+        allow create: if owner(w)
+          && validTermId(termId)
+          && exactKeys(['termId', 'slots', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && timetableOk()
+          && created()
+          && stamped()
+          && opOk(opIn(w), 'timetable.update', 'timetable', 'timetables/' + termId)
+          && opCreates(opIn(w));
+
+        allow update: if owner(w)
+          && onlyChanged(['slots', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && timetableOk()
+          && versionNext()
+          && stamped()
+          && opOk(opIn(w), 'timetable.update', 'timetable', 'timetables/' + termId)
+          && opUpdates(opIn(w));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn()
+            && revisionOk(w, 'timetables/' + termId, /databases/$(database)/documents/workspaces/$(w)/timetables/$(termId), n);
+          allow update, delete: if false;
+        }
+      }
+
+      // ───────────── 臨時調課（timetableChanges/{date}，D-35） ─────────────
+
+      match /timetableChanges/{date} {
+        allow get, list: if owner(w);
+
+        allow create: if owner(w)
+          && validDate(date)
+          && exactKeys(['date', 'changes', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && d().date == date
+          && changesOk(d().changes)
+          && created()
+          && stamped()
+          && opOk(opIn(w), 'timetableChange.update', 'timetableChange', 'timetableChanges/' + date)
+          && opCreates(opIn(w));
+
+        allow update: if owner(w)
+          && onlyChanged(['changes', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && changesOk(d().changes)
+          && versionNext()
+          && stamped()
+          && opOk(opIn(w), 'timetableChange.update', 'timetableChange', 'timetableChanges/' + date)
+          && opUpdates(opIn(w));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn()
+            && revisionOk(w, 'timetableChanges/' + date, /databases/$(database)/documents/workspaces/$(w)/timetableChanges/$(date), n);
+          allow update, delete: if false;
+        }
+      }
+
+      // ───────────── 學生與在籍 ─────────────
 
       match /students/{s} {
-        allow read: if isWorkspaceOwner(w);
+        allow get, list: if owner(w);
 
-        allow create: if validId(s)
+        allow create: if owner(w)
+          && validId(s)
           && exactKeys(['studentId', 'workspaceId', 'displayName', 'status', 'createdAt', 'createdBy',
                         'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
           && d().studentId == s
@@ -536,22 +631,22 @@ service cloud.firestore {
           && d().status == 'active'
           && d().createdAt == request.time
           && d().createdBy == uid()
-          && d().version == 1
+          && created()
           && stamped()
           && opIn(w).committedAt == request.time
           && opIn(w).principalId == uid()
           && opIn(w).commandType == 'roster.add'
           && s in opIn(w).intent.studentIds
-          && can(w, opIn(w).classId, 'roster.manage')
           && classActive(w, opIn(w).classId);
 
         allow update, delete: if false;
       }
 
       match /enrollments/{en} {
-        allow read: if isWorkspaceOwner(w);
+        allow get, list: if owner(w);
 
-        allow create: if validId(en)
+        allow create: if owner(w)
+          && validId(en)
           && exactKeys(['enrollmentId', 'workspaceId', 'classId', 'studentId', 'seatNo', 'status',
                         'validFrom', 'validToExclusive', 'version', 'createdBy',
                         'lastOperationId', 'updatedAt', 'updatedBy'])
@@ -561,13 +656,12 @@ service cloud.firestore {
           && d().status == 'active'
           && d().validFrom == request.time
           && d().validToExclusive == null
-          && d().version == 1
           && d().createdBy == uid()
+          && created()
           && stamped()
           && opIn(w).committedAt == request.time
           && opIn(w).principalId == uid()
           && d().classId == opIn(w).classId
-          && can(w, d().classId, 'roster.manage')
           && classActive(w, d().classId)
           && (opIn(w).commandType == 'roster.add'
             ? (d().studentId in opIn(w).intent.studentIds
@@ -578,7 +672,8 @@ service cloud.firestore {
                && opIn(w).intent.newSeatNo == d().seatNo));
 
         // 停用學生（active → inactive）或調整座號時結束舊在籍（active → ended）
-        allow update: if resource.data.status == 'active'
+        allow update: if owner(w)
+          && resource.data.status == 'active'
           && onlyChanged(['status', 'validToExclusive', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
           && d().validToExclusive == request.time
           && versionNext()
@@ -586,7 +681,6 @@ service cloud.firestore {
           && opIn(w).committedAt == request.time
           && opIn(w).principalId == uid()
           && opIn(w).classId == resource.data.classId
-          && can(w, resource.data.classId, 'roster.manage')
           && classActive(w, resource.data.classId)
           && (d().status == 'inactive'
             ? (opIn(w).commandType == 'roster.deactivate' && opIn(w).intent.enrollmentId == en)
@@ -600,36 +694,35 @@ service cloud.firestore {
       // ───────────── 班級 ─────────────
 
       match /classes/{c} {
+        // 教學角色只決定顯示的功能（D-05 修訂、D-33）；科任班必填科目
         function classFieldsOk() {
           return nonBlank(d().name, 50)
-            && d().termId is string && d().termId.matches('^[0-9]{3}-[12]$')
-            && d().ownerTeachingRole in roles()
-            && (d().ownerTeachingRole == 'subject_teacher'
+            && validTermId(d().termId)
+            && d().teachingRole in roles()
+            && (d().teachingRole == 'subject_teacher'
                   ? nonBlank(d().subject, 30)
                   : (d().subject == null || nonBlank(d().subject, 30)));
         }
 
-        allow get: if activeMember(w, c);
-        allow list: if false;
+        allow get, list: if owner(w);
 
-        // 建班：只能建在自己的個人空間；建立者成為擁有者（自我授權例外 1）
-        allow create: if validId(c)
-          && isWorkspaceOwner(w)
-          && principal().homeWorkspaceId == w
-          && exactKeys(['workspaceId', 'classId', 'ownerUid', 'name', 'termId', 'subject', 'ownerTeachingRole',
+        // 建班：只能建在自己的個人空間
+        allow create: if owner(w)
+          && validId(c)
+          && exactKeys(['workspaceId', 'classId', 'name', 'termId', 'subject', 'teachingRole',
                         'status', 'createdAt', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
           && d().workspaceId == w
           && d().classId == c
-          && d().ownerUid == uid()
           && classFieldsOk()
           && d().status == 'active'
           && d().createdAt == request.time
-          && d().version == 1
+          && created()
           && stamped()
           && opOk(opIn(w), 'class.create', 'class', 'classes/' + c)
           && opCreates(opIn(w));
 
-        allow update: if can(w, c, 'class.manage')
+        // 依新狀態分派：archived＝封存，其他＝修改名稱、學期、科目（教學角色不能改）
+        allow update: if owner(w)
           && resource.data.status == 'active'
           && versionNext()
           && stamped()
@@ -649,172 +742,6 @@ service cloud.firestore {
           allow update, delete: if false;
         }
 
-        // ───── 成員 ─────
-
-        match /members/{m} {
-          function memberBaseOk() {
-            return exactKeys(['uid', 'email', 'workspaceId', 'classId', 'isOwner', 'rolePreset', 'rolePresetVersion',
-                              'capabilities', 'status', 'validFrom', 'validToExclusive', 'version', 'createdBy',
-                              'className', 'termId', 'subject', 'ownerDisplayName',
-                              'lastOperationId', 'updatedAt', 'updatedBy'])
-              && m == uid()
-              && d().uid == m
-              && d().email == request.auth.token.email
-              && d().workspaceId == w
-              && d().classId == c
-              && d().rolePresetVersion == rolePresetVersion()
-              && d().capabilities == presetCaps(d().rolePreset)
-              && d().status == 'active'
-              && d().validFrom == request.time
-              && d().validToExclusive == null
-              && stamped();
-          }
-
-          // 接受邀請（自我授權例外 2）：角色與邀請相同；不能成為擁有者
-          function acceptOk() {
-            let inv = get(invitePath(w, c, emailKey())).data;
-            return user()
-              && memberBaseOk()
-              && inv.status == 'pending'
-              && inv.email == emailKey()
-              && d().isOwner == false
-              && d().rolePreset == inv.rolePreset
-              && d().createdBy == inv.invitedBy
-              && d().className == inv.className
-              && d().termId == inv.termId
-              && d().subject == inv.subject
-              && d().ownerDisplayName == inv.ownerDisplayName
-              && classActive(w, c)
-              && opOk(opIn(w), 'invite.accept', 'member', 'classes/' + c + '/members/' + m);
-          }
-
-          allow get: if (user() && resource.data.uid == uid()) || isClassOwner(w, c);
-          allow list: if isClassOwner(w, c);
-
-          // 依 isOwner 分派：只評估一個分支
-          allow create: if d().isOwner == true
-            // 建班時的擁有者 membership（與班級同一批寫入）
-            ? (isWorkspaceOwner(w)
-              && memberBaseOk()
-              && d().isOwner == true
-              && d().rolePreset == getAfter(classPath(w, c)).data.ownerTeachingRole
-              && d().createdBy == uid()
-              && d().className == getAfter(classPath(w, c)).data.name
-              && d().termId == getAfter(classPath(w, c)).data.termId
-              && d().subject == getAfter(classPath(w, c)).data.subject
-              && d().ownerDisplayName == principal().displayName
-              && d().version == 1
-              && opOk(opIn(w), 'class.create', 'class', 'classes/' + c))
-            : (acceptOk() && d().version == 1 && opCreates(opIn(w)));
-
-          // 依新狀態分派
-          allow update: if d().status == 'revoked'
-            // 移除成員：只有擁有者；不能移除自己或擁有者
-            ? (can(w, c, 'class.members.manage')
-              && m != uid()
-              && resource.data.isOwner == false
-              && resource.data.status == 'active'
-              && d().status == 'revoked'
-              && d().validToExclusive == request.time
-              && onlyChanged(['status', 'validToExclusive', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-              && versionNext()
-              && stamped()
-              && opOk(opIn(w), 'member.remove', 'member', 'classes/' + c + '/members/' + m)
-              && opUpdates(opIn(w)))
-            // 被移除後再次受邀並接受（revoked → active）
-            : (resource.data.status == 'revoked'
-              && resource.data.isOwner == false
-              && acceptOk()
-              && versionNext()
-              && opUpdates(opIn(w)));
-
-          allow delete: if false;
-
-          match /revisions/{n} {
-            allow read: if false;
-            allow create: if signedIn()
-              && revisionOk(w, 'classes/' + c + '/members/' + m, memberPath(w, c, m), n);
-            allow update, delete: if false;
-          }
-        }
-
-        // ───── 邀請 ─────
-
-        match /invites/{e} {
-          function inviteFieldsOk() {
-            let cls = get(classPath(w, c)).data;
-            return exactKeys(['email', 'workspaceId', 'classId', 'rolePreset', 'status', 'invitedBy', 'invitedAt',
-                              'acceptedUid', 'className', 'termId', 'subject', 'ownerDisplayName',
-                              'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-              && validEmailKey(e)
-              && e != emailKey()
-              && d().email == e
-              && d().workspaceId == w
-              && d().classId == c
-              && d().rolePreset in roles()
-              && d().status == 'pending'
-              && d().invitedBy == uid()
-              && d().invitedAt == request.time
-              && d().acceptedUid == null
-              && d().className == cls.name
-              && d().termId == cls.termId
-              && d().subject == cls.subject
-              && d().ownerDisplayName == principal().displayName
-              && cls.status == 'active'
-              && stamped();
-          }
-
-          allow get: if isClassOwner(w, c) || (user() && e == emailKey());
-          allow list: if isClassOwner(w, c);
-
-          allow create: if can(w, c, 'class.members.manage')
-            && inviteFieldsOk()
-            && d().version == 1
-            && opOk(opIn(w), 'invite.create', 'invite', 'classes/' + c + '/invites/' + e)
-            && opCreates(opIn(w));
-
-          // 依新狀態分派：pending＝重新邀請、revoked＝撤銷、accepted＝接受
-          allow update: if versionNext()
-            && stamped()
-            && (d().status == 'pending'
-              // 重新邀請：先前撤銷，或先前接受但該成員已不在班上
-              ? (can(w, c, 'class.members.manage')
-                && (resource.data.status == 'revoked'
-                    || (resource.data.status == 'accepted'
-                        && get(memberPath(w, c, resource.data.acceptedUid)).data.status != 'active'))
-                && inviteFieldsOk()
-                && opOk(opIn(w), 'invite.create', 'invite', 'classes/' + c + '/invites/' + e)
-                && opUpdates(opIn(w)))
-              : d().status == 'revoked'
-              // 撤銷邀請
-              ? (can(w, c, 'class.members.manage')
-                && resource.data.status == 'pending'
-                && d().status == 'revoked'
-                && onlyChanged(['status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-                && opOk(opIn(w), 'invite.revoke', 'invite', 'classes/' + c + '/invites/' + e)
-                && opUpdates(opIn(w)))
-              // 接受邀請（與 membership 同一批寫入；邀請是附帶文件，修訂記在 membership）
-              : (user()
-                && e == emailKey()
-                && resource.data.status == 'pending'
-                && d().status == 'accepted'
-                && d().acceptedUid == uid()
-                && onlyChanged(['status', 'acceptedUid', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
-                && classActive(w, c)
-                && opOk(opIn(w), 'invite.accept', 'member', 'classes/' + c + '/members/' + uid())
-                && opIn(w).intent.inviteVersion == resource.data.version)
-            );
-
-          allow delete: if false;
-
-          match /revisions/{n} {
-            allow read: if false;
-            allow create: if signedIn()
-              && revisionOk(w, 'classes/' + c + '/invites/' + e, invitePath(w, c, e), n);
-            allow update, delete: if false;
-          }
-        }
-
         // ───── 名冊版本（classes/{c}/meta/roster） ─────
 
         match /meta/{docId} {
@@ -828,22 +755,22 @@ service cloud.firestore {
               && r.classId == c;
           }
 
-          allow get: if docId == 'roster' && can(w, c, 'roster.manage');
+          allow get: if docId == 'roster' && owner(w);
           allow list: if false;
 
           allow create: if docId == 'roster'
-            && can(w, c, 'roster.manage')
+            && owner(w)
             && classActive(w, c)
             && exactKeys(['workspaceId', 'classId', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
             && d().workspaceId == w
             && d().classId == c
-            && d().version == 1
+            && created()
             && stamped()
             && rosterOpOk()
             && opCreates(opIn(w));
 
           allow update: if docId == 'roster'
-            && can(w, c, 'roster.manage')
+            && owner(w)
             && classActive(w, c)
             && onlyChanged(['version', 'lastOperationId', 'updatedAt', 'updatedBy'])
             && versionNext()
@@ -862,18 +789,6 @@ service cloud.firestore {
           }
         }
       }
-    }
-
-    // ───────────────────────── 跨班級查詢（collection group） ─────────────────────────
-
-    // C1 我的班級：collectionGroup('members').where('uid', '==', uid)
-    match /{path=**}/members/{m} {
-      allow read: if user() && resource.data.uid == uid();
-    }
-
-    // C1 待接受的邀請：collectionGroup('invites').where('email', '==', emailLower)
-    match /{path=**}/invites/{e} {
-      allow read: if user() && resource.data.email == emailKey();
     }
   }
 }

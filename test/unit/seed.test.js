@@ -16,15 +16,19 @@ describe('seed（虛構測資）', () => {
     assert.ok(!docs.some((d) => d.path.includes(stranger.uid) || d.path.includes(stranger.email)));
   });
 
-  it('每個班級恰好一位擁有者，且是個人空間的主人', () => {
+  it('每個班級都在已存在的個人空間中，沒有成員或邀請文件（D-33）', () => {
     for (const cls of SEED_CLASSES) {
-      const ws = at(`workspaces/${cls.workspaceId}`);
-      const klass = at(`workspaces/${cls.workspaceId}/classes/${cls.classId}`);
-      const owners = docs.filter((d) => d.path.startsWith(`workspaces/${cls.workspaceId}/classes/${cls.classId}/members/`) && d.data.isOwner);
-      assert.equal(owners.length, 1);
-      assert.equal(owners[0].data.uid, ws.ownerUid);
-      assert.equal(klass.ownerUid, ws.ownerUid);
+      assert.ok(at(`workspaces/${cls.workspaceId}`));
+      assert.ok(at(`workspaces/${cls.workspaceId}/classes/${cls.classId}`));
     }
+    assert.ok(!docs.some((d) => /\/(members|invites)\//.test(d.path)));
+  });
+
+  it('科任班有科目；課表只指向主人自己的班級', () => {
+    for (const cls of SEED_CLASSES.filter((c) => c.teachingRole === 'subject_teacher')) assert.ok(cls.subject);
+    const tt = docs.find((d) => d.path.includes('/timetables/'));
+    const ws = tt.path.split('/')[1];
+    for (const v of Object.values(tt.data.slots)) assert.ok(at(`workspaces/${ws}/classes/${v.classId}`), v.classId);
   });
 
   it('名冊座號在班內不重複、人數正確', () => {
@@ -35,8 +39,10 @@ describe('seed（虛構測資）', () => {
     }
   });
 
-  it('平台管理者沒有任何班級 membership（D-06）', () => {
+  it('只有平台管理者的白名單標記 platformAdmin（D-06）', () => {
     const admin = SEED_USERS.find((u) => u.admin);
-    assert.ok(!docs.some((d) => d.path.includes('/members/') && d.data.uid === admin.uid));
+    const flagged = docs.filter((d) => d.path.startsWith('allowlist/') && d.data.platformAdmin).map((d) => d.data.email);
+    assert.deepEqual(flagged, [admin.email]);
+    assert.ok(!docs.some((d) => d.path.startsWith(`workspaces/${admin.homeWorkspaceId}/classes/`)));
   });
 });
