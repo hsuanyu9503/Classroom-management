@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：`main` `28a93b8` 只有文件；**M0 骨架**在 `claude/m0-scaffold`（[PR #1](https://github.com/hsuanyu9503/Classroom-management/pull/1)，實作 commit `9a10a45`），等待負責人確認與合併。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0 骨架已合併（`main` `048e9e8`，PR #1）。**M1**（seed＋`firestore.rules`＋Rules 測試，L3）在 `claude/m1-rules`，等待獨立深度審查與負責人確認。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -12,7 +12,7 @@
 - W1 範圍已決定（D-11）。W1-A 可開始實作（M0～M6 依 W1-A 範圍）。
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
-- 下一步：負責人確認並合併 M0 → M1（seed＋`firestore.rules`＋Rules 測試，L3）。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
+- 下一步：M1 送獨立深度審查（L3）→ 負責人確認合併 → M2 資料存取層。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -63,6 +63,9 @@
 | D-30 | 統計：當日人數、個人累計、紀錄查詢、匯出 Excel | SPEC §4.6 |
 | D-31 | 儲存庫：`hsuanyu9503/Classroom-management`，改為**私人**（負責人在 Settings 變更） | — |
 | D-32 | 先開工 W1-A，課堂工具與其他舊功能邊做邊討論 | §4 |
+| D-33 | M0 的四個取捨全部同意（佔位 Rules、執行時讀取設定檔、安全檢查與 ESLint 限制、提前加入 E2E） | PR #1 |
+| D-34 | **名冊讀取：W1-A 只有擁有者能讀**；`roster.read` 維持不啟用，受邀成員在 W1-A 看不到名冊；SPEC R1「受邀成員依角色唯讀」延到 W1-B／C 再開 | ARCHITECTURE §3、§5.1 |
+| D-35 | **收據讀取：不存在的收據對已開通帳號回「不存在」**（交易第 1 步需要）；已存在的收據仍需本人＋仍是成員；畫面把「不存在」與「無權限」顯示為同一狀態 | ARCHITECTURE §6 |
 | D-10 | **部署模式 A、B 都支援，外校優先 B**：負責人與同校同事共用負責人的專案（A）；外校朋友各自建立 Firebase 專案自架（B） | ARCHITECTURE §10 |
 
 ### 3.2 待討論（負責人指定，近期討論）
@@ -95,7 +98,7 @@
 | 步驟 | 內容 | 風險 | 完成條件（SPEC §5） |
 |---|---|---|---|
 | M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
-| M1 | seed＋`firestore.rules`：授權函式、白名單、個人空間、建班、邀請、名冊、受控寫入樣板＋Rules 單元測試 | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
+| M1 🔍 審查中 | seed＋`firestore.rules`：授權函式、白名單、個人空間、建班、邀請、名冊、受控寫入樣板＋Rules 單元測試 | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
 | M2 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分 |
 | M3 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（移植 ver.Next `web/app.js` 的狀態機） | L3 | 第 1、2、12、13、15 項 |
 | M4 | 使用者名單（M1 頁）、我的班級、建班、班級設定、邀請與接受 | L3 | 第 3、4、6、7 項 |
@@ -126,6 +129,9 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 ## 6. 從先前專案帶過來的已知限制與風險
 
 - **Emulator 不等於正式環境**：Emulator 的 Firestore 交易用鎖（約 2 秒逾時），正式環境是樂觀並行；衝突與競爭的行為要在正式專案另外驗證（Q-09 之後）。
+- **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後（例如剛接受邀請）再讀同一文件仍被拒，新實例才正確。M2／M3 要處理，並在正式環境確認。
+- **Rules 無法檢查座號重複與學生／在籍一一對應**：由網頁端（M5）檢查；只影響擁有者自己的資料。
+- **seed 名冊不是原 fixtures**：M1 無法存取 `class-management-next`，名冊為重新產生的虛構資料（`seed/data.js` 有註記）；取得權限後再替換。
 - **節次未處理**（上游 G-4）：請假更正只改 `dayPart`，`periodRefs` 不重算。
 - **請假適用提示**（上游 G-1／G-4）、**投影去識別**（G-9）、**敏感備註**（G-10、D-06、D-15）：都還沒有規則，不實作。
 - **先前的驗證結果都是 `UNATTESTED`**：B4 的寫入語意在 Emulator 與 hosted 上與契約一致，但不是正式 PASS；本儲存庫的測試要自己重新證明，不能沿用先前的結果。
@@ -134,6 +140,18 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 - **Rules 是唯一防線**：沒有伺服器程式可以補救，Rules 測試的完整度直接決定安全性。
 
 ## 7. 測試結果
+
+### M1（`claude/m1-rules`，2026-11-30，本機 Node 22＋Firestore Emulator）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| Rules 測試 | `npm run test:rules` | 已通過 121/121（允許與拒絕案例；含第 14 項全部類型、收據讀取、批次上限） |
+| 突變檢查（手動） | 逐一弱化 12 條規則重跑 | 7 條被測試抓到；5 條未被抓到，都是重複防線（另一條規則已擋下同樣竄改），見 PR |
+| 單元測試 | `npm run test:unit` | 已通過 23/23（含 seed 不變條件） |
+| Emulator smoke＋seed 載入 | `npm run test:emulator-smoke` | 已通過（6 個 Auth 帳號、86 份文件） |
+| Lint、安全檢查、建置 | `npm run lint`、`check:safety`、`build` | 已通過 |
+| E2E | — | 未執行（M1 沒有介面變更；沿用 M0 E2E） |
+| 正式環境 Rules 行為 | — | 未執行（Q-09 之後） |
 
 ### M0（`claude/m0-scaffold` `9a10a45`，2026-11-30，本機 Node 22）
 
@@ -173,3 +191,6 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 | 2026-11-30 | 負責人 → Claude | D-31 使用 `Classroom-management`（改私人）；D-32 先開工 |
 | 2026-11-30 | Claude | 文件推上 `main` 作為初始 commit；下一步 M0（`claude/*` 分支、PR） |
 | 2026-11-30 | Claude Code | M0 骨架完成（`claude/m0-scaffold`，PR #1，L1）；採用 Q-05、Q-04、Q-09 預設；本機測試全部通過，等待 CI 與負責人確認 |
+| 2026-11-30 | 負責人 → Claude Code | PR #1 合併；M0 取捨全部同意（D-33）；開始 M1 |
+| 2026-11-30 | 負責人 → Claude Code | M1 開工時提出兩個規格衝突：名冊讀取 → D-34；收據讀取 → D-35 |
+| 2026-11-30 | Claude Code | M1 完成（`claude/m1-rules`，L3）：`firestore.rules`、seed、Rules 測試 121 項；ARCHITECTURE A1.2；等待獨立深度審查 |

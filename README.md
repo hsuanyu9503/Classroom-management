@@ -2,7 +2,7 @@
 
 教師用的班級管理網站：Google 帳號登入、資料存在 Firebase，依班級權限顯示與操作。
 
-> **開發中**：目前完成 M0 專案骨架。開發期間只用虛構測資、只連 Firebase Emulator（`demo-classroom-management`），不部署。
+> **開發中**：M0 專案骨架已完成；M1（Firestore Rules＋虛構測資）審查中。開發期間只用虛構測資、只連 Firebase Emulator（`demo-classroom-management`），不部署。
 
 ## 本機開發
 
@@ -14,7 +14,9 @@ npm run dev                  # http://127.0.0.1:5173（只連 Emulator 設定）
 npm run emulators            # Auth 9099、Firestore 8080、Emulator UI 4000
 npm run lint
 npm run test:unit
-npm run test:emulator-smoke  # 啟動 Emulator 並檢查 M0 Rules 全部拒絕
+npm run seed                 # 清空 Emulator 並載入虛構測資（需先執行 npm run emulators）
+npm run test:rules           # Firestore Rules 測試（自動啟動 Firestore Emulator）
+npm run test:emulator-smoke  # 啟動 Emulator、檢查預設拒絕、載入 seed
 npm run test:e2e             # Playwright；需要 Chromium
 npm run check:safety         # 秘密檔案、email 網域、專案 ID 檢查
 ```

@@ -1,6 +1,7 @@
 # ARCHITECTURE｜系統架構、資料模型與權限（Spark 版）
 
-> 版本：A1.1（草案）　｜　更新：2026-11-30
+> 版本：A1.2（草案）　｜　更新：2026-11-30
+> A1.2：M1 實作後補上名冊讀取（負責人決定：W1-A 只有擁有者能讀）、收據讀取（負責人決定：不存在的收據回「不存在」）與 §6.1 樣板細節。
 > A1.1：負責人決定採用 **Firebase Spark（免費）方案**；寫入改為「網頁寫入＋Security Rules 驗證」（D-01），接受「被拒絕的嘗試不留稽核」（D-02）。見 `docs/HANDOFF.md` §3。
 > 標 **【待討論 Q-xx】** 的項目尚未決定；實作採用該項的「預設」。
 
@@ -48,7 +49,8 @@
 ```
 
 - Firestore 離線快取**關閉**（預設 memory cache），瀏覽器不保存學生資料。
-- 所有讀取都經 Rules；永遠不開放 client 讀取：他人的 `principals`、`students`（W1）、`enrollments`（W1）、他人的 `operationReceipts`、`events`、`auditLog`。
+- 所有讀取都經 Rules；永遠不開放 client 讀取：他人的 `principals`、他人的 `operationReceipts`、`events`、`auditLog`、`revisions`。
+- `students`、`enrollments`、`meta/roster` 在 W1-A **只有擁有者**（個人空間的主人）能讀；受邀成員讀不到名冊（負責人 2026-11-30 決定；`roster.read` 不啟用）。
 
 ## 4. 資料模型
 
@@ -87,7 +89,11 @@ workspaces/{wid}/auditLog/{operationId}                       成功操作的稽
 - **`workspaces/{wid}`**：`ownerUid`、`type`（`personal`）、`createdAt`。
 - **`classes/{cid}`**：`ownerUid`、`name`、`termId`（例如 `115-1`）、`subject`（科任班必填，導師班可空）、`ownerTeachingRole`（`homeroom_teacher`／`subject_teacher`）、`status`（`active`／`archived`）、`createdAt`。
 - **`members/{uid}`**：`uid`、`email`、`workspaceId`、`classId`（與路徑一致）、`isOwner`（bool）、`rolePreset`、`rolePresetVersion`（`s2b1-v2`）、`capabilities[]`、`status`（`active`／`suspended`／`revoked`）、`validFrom`、`validToExclusive`（可為 null）、`version`、`createdBy`；冗餘欄位 `className`、`termId`、`subject`、`ownerDisplayName` 供班級選擇頁顯示。
-- **`invites/{emailLower}`**：`email`、`rolePreset`、`status`（`pending`／`accepted`／`revoked`）、`invitedBy`、`invitedAt`、`acceptedUid`。
+- **`invites/{emailLower}`**：`email`、`rolePreset`、`status`（`pending`／`accepted`／`revoked`）、`invitedBy`、`invitedAt`、`acceptedUid`；冗餘欄位 `workspaceId`、`classId`、`className`、`termId`、`subject`、`ownerDisplayName` 供受邀者在接受前顯示。
+- **`students/{studentId}`**（M1）：`studentId`、`workspaceId`、`displayName`、`status`、`createdAt`、`createdBy`。W1-A 不提供改名。
+- **`enrollments/{enrollmentId}`**（M1）：`enrollmentId`、`workspaceId`、`classId`、`studentId`、`seatNo`（1–999 整數）、`status`（`active`／`inactive`＝停用／`ended`＝調整座號後結束）、`validFrom`、`validToExclusive`、`createdBy`。
+- **`classes/{cid}/meta/roster`**（M1）：名冊版本，`workspaceId`、`classId`、`version`。所有名冊操作都以它為目標，同一班的名冊修改因此排成一列（兩個分頁同時匯入時，後送出的版本衝突）。
+- **共同欄位**（M1）：受控寫入的目標文件都有 `version`、`lastOperationId`、`updatedAt`、`updatedBy`；附帶文件（例如建班時的擁有者 membership、匯入時的學生與在籍）也帶 `lastOperationId`、`updatedAt`、`updatedBy`。
 - **`attendanceSessions/{sessionId}`**：`date`、`kind`、`rosterSnapshot[]`（`{enrollmentId, studentId, seatNo}`）。
 - **`entries/{id}`**：`enrollmentId`、`studentId`、`status`（`P`／`R`／`N`／`U`）、`scope`、`version`。
 - **`leaveRecords/{id}`**：`studentId`、`enrollmentId`、`leaveTypeId`、`coverageSegments[]`（`{segmentId, startLocalDate, endLocalDateExclusive, dayPart, periodRefs[], timeZone}`）、`recordEffect`、`teacherConfirmation`、`administrativeApproval`、`version`、`lastOperationId`、`lastRevisionAt`、`updatedBy`。
@@ -161,7 +167,7 @@ workspaces/{wid}/classes/{cid}/leaveCoverage/{leaveId}        請假涵蓋（只
 | 導師 `homeroom_teacher` | `attendance.read`、`attendance.write`、`attendance.revise`、`leave.read`、`leave.revise`、`leave.applicability.read`、`issue.read`、`roster.read`* | 之後的批次會加入聯絡簿、作業、成績相關 capability |
 | 科任 `subject_teacher` | `attendance.read`、`leave.applicability.read`、`roster.read`* | 之後的批次會加入作業、成績相關 capability；`attendance.write` 仍預設拒絕（上游 D-05） |
 
-\* 尚未啟用，等同未授予。
+\* 尚未啟用，等同未授予。W1-A 不啟用 `roster.read`：名冊只有擁有者能讀（負責人 2026-11-30 決定）。
 
 - 有效 capability＝（擁有者 capability，若 `isOwner`）∪（membership 的 `capabilities` ∩ preset 預設值 ∩ 已啟用）。Rules 以常數表定義 preset，不信任文件中超出 preset 的部分。
 - **自我授權的例外只有兩種**，其他一律禁止：
@@ -221,12 +227,24 @@ can(w, c, cap)        activeMember 且 cap ∈ capabilities ∩ PRESET[rolePrese
 | `unavailable`、`deadline-exceeded`、`aborted`、網路中斷 | 結果尚未確認 |
 | `resource-exhausted` | 結果尚未確認＋「今日免費用量已用完」 |
 
-**查詢結果**：直接讀 `operationReceipts/{opId}`。Rules：`resource.data.principalId == uid` 且 `activeMember(resource.data.workspaceId, resource.data.classId)`；不存在與無權限都回 `permission-denied`。
+**查詢結果**：直接讀 `operationReceipts/{opId}`。Rules：已存在的收據需要 `resource.data.principalId == uid`，且 `classId` 不為 null 時仍是該班的有效成員；否則 `permission-denied`。**不存在的收據**對已開通（白名單內）的帳號回「不存在」，讓交易第 1 步能確認尚未提交（負責人 2026-11-30 決定）；網頁端把「不存在」與「無權限」顯示為同一狀態。
 
 **注意事項**：
 
-- Rules 的 `get()`／`getAfter()` 次數必須控制在 20 次以內（五份文件合計）；Rules 測試要包含「計數接近上限」的案例。
+- Rules 的 `get()`／`getAfter()` 次數必須控制在 20 次以內（五份文件合計）；Rules 測試要包含「計數接近上限」的案例。M1 在 Emulator 實測：上限是一個請求 **20 份不同文件**，同一路徑重複存取不重算；另有每份文件 **1000 個運算式**的評估上限（見 §6.1）。
 - 「回應遺失」的 E2E 故障注入：Firestore SDK 走串流連線，不易用 `page.route` 攔截。改在資料存取層提供**只在測試建置啟用**的注入點（例如交易成功後丟出 `unavailable`），正式建置不含此程式。
+### 6.1 M1 實作的樣板細節
+
+- **收據是樞紐**：目標文件以 `lastOperationId` 指向收據；收據驗證目標的寫入後狀態（`lastOperationId`、`version`、`updatedAt == request.time`），並要求同一批寫入中有 revision、event、audit；event、audit、revision 各自驗證與收據一致。「在同一批寫入中」以時間欄位等於 `request.time` 證明，舊收據不能被重放。
+- **revision 路徑**：`{目標文件路徑}/revisions/{新版本號}`；`before`／`after` 必須等於目標寫入前後的完整內容，`changedFields` 必須等於實際變動的欄位。建立（版本 1）時 `before == null`、`changedFields == []`。
+- **收據位置**：班級內的操作放在班級所在空間；建立個人空間、平台管理者操作（白名單、停用帳號）放在操作者自己的個人空間（`classId == null`）。
+- **一次操作改到兩份有版本的文件**（接受邀請：membership＋邀請）：membership 是目標，有 revision；邀請是附帶文件，版本 +1，變動記在收據 `intent.inviteVersion`。
+- **命令**（`commandType`）：`workspace.bootstrap`、`allowlist.add`、`allowlist.revoke`、`principal.disable`、`class.create`、`class.update`、`class.archive`、`invite.create`（含重新邀請）、`invite.revoke`、`invite.accept`、`member.remove`、`roster.add`（匯入、貼上、手動新增；來源記在 `intent.source`）、`roster.deactivate`、`roster.changeSeat`。
+- **名冊批次**：一個 `roster.add` 最多 200 人（405 份文件，低於 Firestore 單次 500 份寫入）；每筆學生與在籍只讀收據與成員資格，所以存取文件數不隨人數增加。
+- **運算式上限**：每個規則依 `commandType` 或新狀態**分派**到單一分支，不用長串 `||`，避免被拒的寫入或複雜操作超過 1000 個運算式。
+- **Rules 無法檢查的部分**（由網頁端與審查補足）：同一班座號不重複、匯入的學生與在籍一一對應（Rules 只確認每筆都列在收據中）。這兩點只影響擁有者自己的資料。
+- **已知 SDK 行為**（Emulator 實測）：同一個 Firestore 實例讀取某文件被拒後，權限改變（例如剛接受邀請）再讀同一文件仍被拒；新的實例才得到正確結果。M2／M3 需要處理（例如接受邀請後重新建立連線），並在正式環境另外確認。
+
 - 之後的功能（點名登記、作業狀態、成績）都套用同一樣板：current＋revision＋receipt＋event＋audit；若某類操作不需要收據，須在該批 SPEC 寫明理由並經負責人同意。
 
 ## 7. 技術選擇
