@@ -1,0 +1,33 @@
+{
+  "name": "classroom-management",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Classroom Management（Classroom Manager 新版）：教師用的班級管理網站",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"test/unit/**/*.test.js\"",
+    "test:e2e": "playwright test",
+    "emulators": "firebase emulators:start --project demo-classroom-management",
+    "test:emulator-smoke": "firebase emulators:exec --project demo-classroom-management --only auth,firestore \"node scripts/emulator-smoke.mjs\"",
+    "check:safety": "node scripts/check-repo-safety.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.63.0",
+    "eslint": "^10.16.0",
+    "firebase-tools": "^15.37.0",
+    "globals": "^17.14.0",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "firebase": "^13.4.0"
+  }
+}

@@ -1,0 +1,13 @@
+/* 設計 tokens（docs/DESIGN.md §2）。全部是暫定值，非負責人核准（Q-10）。
+   所有顏色、圓角、焦點樣式只在這個檔案定義。 */
+:root {
+  --color-primary: #2D5F76;  --color-bg: #F7F8FA;  --color-text: #19232A;  --radius: 14px;
+  --color-surface: #FFFFFF;  --color-surface-2: #EEF2F5;  --color-muted: #4A5560;  --color-line: #D5DAE0;
+  --color-on-primary: #FFFFFF;  --color-banner-bg: #FFF4D6;  --color-banner-line: #8A6A00;
+  --color-status-done: #1E6B45;      --color-status-done-bg: #E8F4EC;
+  --color-status-conflict: #8A4B00;  --color-status-conflict-bg: #FCF0E2;
+  --color-status-unknown: #5B3B8C;   --color-status-unknown-bg: #F1ECF8;
+  --color-status-denied: #9B1C2E;    --color-status-denied-bg: #FBEAEC;
+  --color-status-sending: #2D5F76;   --color-status-sending-bg: #EAF1F5;
+  --focus-ring: 3px solid #1A4FA0;
+}
