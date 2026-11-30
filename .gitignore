@@ -1,0 +1,22 @@
+# dependencies & builds
+node_modules/
+dist/
+.vite/
+# Firebase emulator / debug
+*-debug.log
+.firebase/
+emulator-data/
+# secrets — never commit
+.env
+.env.*
+!.env.example
+*serviceAccount*.json
+*-service-account*.json
+*adminsdk*.json
+firebase-config.local.json
+# test output
+test-results/
+playwright-report/
+# OS
+.DS_Store
+Thumbs.db
