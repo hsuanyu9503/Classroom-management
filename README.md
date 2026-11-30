@@ -2,7 +2,24 @@
 
 教師用的班級管理網站：Google 帳號登入、資料存在 Firebase，依班級權限顯示與操作。
 
-> **開發中**：目前只有規格文件。開發期間只用虛構測資、只連 Firebase Emulator，不部署。
+> **開發中**：目前完成 M0 專案骨架。開發期間只用虛構測資、只連 Firebase Emulator（`demo-classroom-management`），不部署。
+
+## 本機開發
+
+需要 Node.js 22 以上；Emulator 需要 Java 11 以上。
+
+```bash
+npm ci
+npm run dev                  # http://127.0.0.1:5173（只連 Emulator 設定）
+npm run emulators            # Auth 9099、Firestore 8080、Emulator UI 4000
+npm run lint
+npm run test:unit
+npm run test:emulator-smoke  # 啟動 Emulator 並檢查 M0 Rules 全部拒絕
+npm run test:e2e             # Playwright；需要 Chromium
+npm run check:safety         # 秘密檔案、email 網域、專案 ID 檢查
+```
+
+Firebase 設定不寫在程式碼中：網頁在執行時讀取 `firebase-config.json`。開發時由 Vite 固定提供 `config/firebase-config.emulator.json`；`npm run build` 不輸出設定檔，正式設定由部署批次另外產生（`docs/ARCHITECTURE.md` §10）。
 
 ## 第一輪（W1）
 
