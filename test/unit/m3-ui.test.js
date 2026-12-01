@@ -25,7 +25,10 @@ describe('P4 送出結果（DESIGN §4 表格）', () => {
     assert.equal(x.badge, '✓ 完成');
     assert.equal(x.title, '建立個人空間已完成（版本 1）');
     assert.match(x.small, /收據/);
-    assert.match(x.body[0], /重新讀取後的最新內容/);
+    assert.match(x.body[0], /已重新讀取最新內容/);
+    // REV-032：重新讀取的對象寫清楚（建立個人空間＝帳號資料）
+    assert.match(m(st(SubmitStatus.COMPLETED), { reread: 'ok', rereadWhat: '帳號資料' }).body[0], /已重新讀取帳號資料/);
+    assert.match(m(st(SubmitStatus.COMPLETED), { reread: 'failed', rereadWhat: '帳號資料' }).body[0], /無法重新讀取帳號資料/);
     assert.match(m(st(SubmitStatus.COMPLETED), { reread: 'failed' }).body[0], /無法重新讀取/);
     assert.deepEqual(ids(x), ['close']);
   });

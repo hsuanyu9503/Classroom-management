@@ -24,10 +24,17 @@ export function parseRoute(hash) {
 
 export const classHref = (w, c) => `#/classes/${encodeURIComponent(w)}/${encodeURIComponent(c)}`;
 
+/** 重新整理前是否有進行中或未確認的操作（只存一個布林值在 history.state；不寫 storage、不含任何資料或 ID） */
+export const PENDING_MARK = 'cmPendingAtUnload';
+export function hadPendingBeforeReload(win = window) {
+  return win.history.state?.[PENDING_MARK] === true;
+}
+
 /**
- * @param {{ session: ReturnType<import('../app/session.js').createSession>, win?: Window }} o
+ * @param {{ session: ReturnType<import('../app/session.js').createSession>, win?: Window, afterReload?: boolean }} o
+ *   afterReload：重新整理前有未確認或進行中的操作（SPEC §4.3 第 5 點：說明先前的結果無法自動確認）
  */
-export function mountApp({ session, win = window }) {
+export function mountApp({ session, win = window, afterReload = false }) {
   const doc = win.document;
   const main = doc.getElementById('main');
   const accountSlot = doc.getElementById('account-slot');
@@ -40,11 +47,14 @@ export function mountApp({ session, win = window }) {
     epoch: null,
     classes: { status: 'idle', items: [], failure: null },
     classView: { key: null, status: 'idle', data: null, failure: null },
-    rememberDevice: false,
+    rememberDevice: false, // D-43：每個新的登入工作階段都預設不勾（REV-025）
+    lastPhase: null,
+    afterReload, // 重新整理後的說明（關閉後不再顯示）
+    pendingMark: hadPendingBeforeReload(win),
   };
   const cards = new Map(); // operationId → card
   let screenKey = null;
-  let logoutDialog = null;
+  let logoutDialog = null; // { close: () => void }
 
   // ───────────── 讀取（只屬於目前的工作階段） ─────────────
   function resetData() {
@@ -89,7 +99,9 @@ export function mountApp({ session, win = window }) {
     ui.classView = { key, status: 'loading', data: null, failure: null };
     render();
     try {
-      const data = await readClass(db, r.workspaceId, r.classId, { hooks });
+      // 自己空間的班級被拒：畫面仍是相同的「無法存取」，另外獨立確認自己的帳號（REV-026）
+      const own = r.workspaceId === session.getState().workspaceId;
+      const data = await readClass(db, r.workspaceId, r.classId, { hooks, onDenied: own ? () => session.permissionChanged() : null });
       if (!session.isCurrent(epoch)) return;
       ui.classView = { key, status: 'ok', data, failure: null };
     } catch (err) {
@@ -115,7 +127,7 @@ export function mountApp({ session, win = window }) {
     ensureData();
   }
 
-  // 建立個人空間完成後的重新讀取（SPEC §4.3：依重新讀取的實際結果顯示）
+  // 建立個人空間完成後重新讀取帳號資料（SPEC §4.3：依重新讀取的實際結果顯示）
   function bootstrapReread() {
     const p = session.getState().phase;
     if (p === Phase.CHECKING) return 'loading';
@@ -138,7 +150,16 @@ export function mountApp({ session, win = window }) {
   function confirmLogout(n) {
     return new Promise((resolve) => {
       const opener = doc.activeElement;
-      const done = (v) => { dlg.close(); dlg.remove(); logoutDialog = null; if (opener?.isConnected) opener.focus(); resolve(v); };
+      let settled = false;
+      const done = (v) => {
+        if (settled) return;
+        settled = true;
+        if (dlg.open) dlg.close();
+        dlg.remove();
+        logoutDialog = null;
+        if (opener?.isConnected) opener.focus();
+        resolve(v);
+      };
       const dlg = h('dialog', { className: 'dialog', 'aria-labelledby': 'logout-title', 'aria-describedby': 'logout-desc' },
         h('h2', { id: 'logout-title' }, '還有結果尚未確認的操作'),
         h('p', { id: 'logout-desc' }, `有 ${n} 個操作的送出結果尚未確認。登出後將無法再查詢這些操作的結果，修改可能已完成，也可能沒有。`),
@@ -147,7 +168,7 @@ export function mountApp({ session, win = window }) {
           h('button', { type: 'button', className: 'btn btn-danger', onClick: () => done(true) }, '仍要登出')));
       dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(false); });
       doc.body.append(dlg);
-      logoutDialog = dlg;
+      logoutDialog = { close: () => done(false) };
       dlg.showModal();
       dlg.querySelector('button').focus();
     });
@@ -182,6 +203,11 @@ export function mountApp({ session, win = window }) {
   // ───────────── 橫幅（E2、E3、提示） ─────────────
   function renderBanners(st) {
     const items = [];
+    if (ui.afterReload) {
+      items.push(h('div', { className: 'banner banner-info', role: 'status', 'data-testid': 'after-reload' },
+        '先前的送出結果無法自動確認，請以目前內容判斷。',
+        h('button', { type: 'button', className: 'btn', onClick: () => { ui.afterReload = false; render(); } }, '知道了')));
+    }
     if (ui.offline) {
       items.push(h('div', { className: 'banner banner-offline', role: 'status', 'data-testid': 'offline-banner' }, '目前離線，無法送出修改'));
     } else if (ui.recovered) {
@@ -209,13 +235,17 @@ export function mountApp({ session, win = window }) {
   function signInNotice(st) {
     const n = st.notice;
     const held = session.heldFor();
-    if (n?.type === Notice.REAUTH || (n?.type === Notice.SESSION_ENDED && held)) {
+    // email 已遮蔽（REV-032）：只提示「同一個帳號」，不向下一位使用者揭露完整 email
+    if (held && (n?.type === Notice.REAUTH || n?.type === Notice.SESSION_ENDED)) {
       return h('div', { className: 'notice notice-unknown', role: 'status' },
         n.type === Notice.REAUTH ? '請重新登入同一個帳號' : '登入已結束',
-        h('p', {}, `以 ${held?.email ?? n.email ?? '原本的帳號'} 重新登入後，可以查詢先前尚未確認的操作。改用其他帳號登入時，這些操作會被清除。`));
+        h('p', {}, `以同一個帳號（${held.email}）重新登入後，可以查詢先前尚未確認的操作。改用其他帳號登入時，這些操作會被清除。`));
     }
-    if (n?.type === Notice.SESSION_ENDED) return h('div', { className: 'notice', role: 'status' }, '登入已結束，請重新登入。');
+    if (n?.type === Notice.SESSION_ENDED || n?.type === Notice.REAUTH) return h('div', { className: 'notice', role: 'status' }, '登入已結束，請重新登入。');
     if (n?.type === Notice.SIGNED_OUT) return h('div', { className: 'notice', role: 'status' }, '已登出。');
+    if (n?.type === Notice.CLEANUP_WARNING) {
+      return h('div', { className: 'notice notice-denied', role: 'status' }, '前一個登入工作階段沒有正常結束。為了安全，建議重新整理頁面後再登入。');
+    }
     return null;
   }
 
@@ -242,6 +272,34 @@ export function mountApp({ session, win = window }) {
         onClick: () => session.signIn({ rememberDevice: ui.rememberDevice }),
       }, busy ? '登入中…' : '使用 Google 帳號登入'),
       ui.offline ? h('p', { className: 'hint' }, '目前離線，恢復連線後才能登入。') : null);
+  }
+
+  const TRANSITION_TEXT = {
+    switch: '正在切換帳號：先清除前一個帳號的資料與操作…',
+    'sign-out': '正在登出…',
+    reauth: '正在登出，請稍候再以同一個帳號登入…',
+    'session-ended': '登入已結束，正在清除資料…',
+  };
+
+  function viewTransition(st) {
+    const t = st.transition ?? {};
+    return h('section', { className: 'panel', 'data-testid': 'transition' },
+      heading('請稍候'),
+      h('p', { role: 'status' }, TRANSITION_TEXT[t.kind] ?? '請稍候…'),
+      t.stuck ? h('div', { className: 'notice notice-unknown', role: 'alert', 'data-testid': 'transition-stuck' },
+        h('strong', {}, '前一個帳號的送出還沒有結束'),
+        h('p', {}, '為了安全，要等它結束才能繼續。如果一直沒有結束，請重新整理頁面；重新整理後，先前的送出結果無法自動確認，請以重新讀取的內容判斷。'),
+        h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn', onClick: () => win.location.reload() }, '重新整理頁面'))) : null);
+  }
+
+  function viewSignOutFailed(st) {
+    return h('section', { className: 'panel', 'data-testid': 'sign-out-failed' },
+      heading('登出沒有完成'),
+      h('div', { className: 'notice notice-denied', role: 'alert' },
+        h('strong', {}, '畫面上的資料已清除，但瀏覽器中的登入還沒有移除。'),
+        h('p', {}, `請按「再試一次」（${st.signOutError?.code ?? '未知錯誤'}）。持續失敗時，請關閉這個瀏覽器的所有分頁。`)),
+      h('div', { className: 'actions' },
+        h('button', { type: 'button', className: 'btn btn-primary', 'data-testid': 'retry-sign-out', onClick: () => session.retrySignOut() }, '再試一次')));
   }
 
   function viewChecking() {
@@ -295,9 +353,25 @@ export function mountApp({ session, win = window }) {
   }
 
   function viewBootstrap(st) {
+    const b = st.bootstrap;
+    let body = null;
+    if (!st.operations.length && b?.waiting === 'offline') {
+      body = h('div', { className: 'notice', role: 'status', 'data-testid': 'bootstrap-offline' }, '目前離線。恢復連線後會自動建立個人空間。');
+    } else if (!st.operations.length && b?.waiting === 'manual') {
+      body = h('div', { className: 'notice', role: 'status', 'data-testid': 'bootstrap-manual' },
+        '你的個人空間還沒有建立。請以目前的內容判斷，按「建立個人空間」開始。',
+        h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn btn-primary', disabled: ui.offline, onClick: () => session.startBootstrap() }, '建立個人空間')));
+    } else if (!st.operations.length && b?.blocked) {
+      body = h('div', { className: 'notice notice-denied', role: 'status', 'data-testid': 'bootstrap-blocked' },
+        '個人空間沒有建立（確定沒有寫入）。可以再試一次；如果一直無法建立，請聯絡管理者。',
+        h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn btn-primary', disabled: ui.offline, onClick: () => session.startBootstrap() }, '再試一次')));
+    }
     return h('section', { className: 'panel' },
       heading('第一次登入'),
-      h('p', {}, `歡迎，${st.user.email}。正在為你建立個人空間。`),
+      h('p', {}, st.operations.length
+        ? `歡迎，${st.user.email}。第一次登入時會建立你的個人空間（送出結果見下方）。`
+        : `歡迎，${st.user.email}。第一次登入時會建立你的個人空間。`),
+      body,
       operationsArea(st));
   }
 
@@ -369,11 +443,17 @@ export function mountApp({ session, win = window }) {
       case Phase.STARTING: return { key: 'starting', node: () => h('p', { className: 'app-status', role: 'status' }, '載入中…') };
       case Phase.SIGNED_OUT:
       case Phase.SIGNING_IN: return { key: `signin:${st.phase}:${st.signInError?.code}:${st.notice?.type}:${ui.offline}`, node: () => viewSignIn(st) };
+      case Phase.TRANSITION: return { key: `transition:${st.transition?.kind}:${st.transition?.stuck}`, node: () => viewTransition(st) };
+      case Phase.SIGN_OUT_FAILED: return { key: `sign-out-failed:${st.signOutError?.code}`, node: () => viewSignOutFailed(st) };
       case Phase.CHECKING: return { key: 'checking', node: viewChecking };
       case Phase.CHECK_FAILED: return { key: `check-failed:${st.checkError?.failure}:${ui.offline}:${opsKey(st)}`, node: () => viewCheckFailed(st) };
       case Phase.NOT_ACTIVATED: return { key: `not-activated:${opsKey(st)}`, node: () => viewNotActivated(st, false) };
       case Phase.DISABLED: return { key: `disabled:${opsKey(st)}`, node: () => viewNotActivated(st, true) };
-      case Phase.BOOTSTRAP: return { key: `bootstrap:${st.operations.map((e) => e.id)}`, node: () => viewBootstrap(st) };
+      case Phase.BOOTSTRAP: {
+        // 送出狀態不放進畫面的鍵：狀態改變只更新結果元件，不重建畫面（焦點留在結果區）
+        const b = st.bootstrap ?? {};
+        return { key: `bootstrap:${opsKey(st)}:${b.waiting}:${b.blocked}:${ui.offline}`, node: () => viewBootstrap(st) };
+      }
       case Phase.READY: {
         const ops = st.operations.map((e) => e.id).join(',');
         if (ui.route.name === 'class') {
@@ -390,19 +470,31 @@ export function mountApp({ session, win = window }) {
   function render() {
     const st = session.getState();
     if (ui.epoch !== session.context().epoch) {
-      // 工作階段改變：畫面資料全部清空（SPEC §4.2 第 5 點）
+      // 工作階段改變（隔離或開始）：畫面資料全部清空（SPEC §4.2 第 5 點）
       const ended = ui.epoch !== null && !st.user;
       ui.epoch = session.context().epoch;
       if (ended && win.location.hash && win.location.hash !== '#/') {
-        // 網址中前一個帳號的空間與班級 ID 也一併清除（不留在網址列與瀏覽紀錄）
-        win.history.replaceState(null, '', `${win.location.pathname}${win.location.search}#/`);
+        // 網址列目前這一筆改回 #/（replaceState 只取代目前的瀏覽紀錄項目；更早的項目仍可能留有前一個帳號的空間與班級 ID，
+        // 但它們不含資料，重新開啟時一律重新登入並由 Rules 檢查）
+        win.history.replaceState(win.history.state, '', `${win.location.pathname}${win.location.search}#/`);
         ui.route = parseRoute('#/');
       }
       resetData();
       for (const card of cards.values()) card.destroy();
       cards.clear();
+      if (logoutDialog) logoutDialog.close(); // 帳號改變：確認視窗的結果不再生效（REV-022）
     }
-    if (st.phase !== Phase.SIGNED_OUT && st.phase !== Phase.SIGNING_IN && logoutDialog && !st.user) logoutDialog.close();
+    if (st.phase !== Phase.READY) resetData(); // 不再有權限的班級資料不保留（REV-026）
+    // D-43：回到登入頁（登出、被動結束、換帳號）時「常用裝置」一律重設為不勾（REV-025）
+    const signInPhase = st.phase === Phase.SIGNED_OUT || st.phase === Phase.SIGNING_IN;
+    if (signInPhase && ui.lastPhase !== null && ui.lastPhase !== Phase.SIGNED_OUT && ui.lastPhase !== Phase.SIGNING_IN) ui.rememberDevice = false;
+    ui.lastPhase = st.phase;
+    // 重新整理前的提示標記：只有一個布林值（REV-030）
+    const pending = session.hasPendingWork();
+    if (pending !== ui.pendingMark) {
+      ui.pendingMark = pending;
+      win.history.replaceState({ ...(win.history.state ?? {}), [PENDING_MARK]: pending }, '', win.location.href);
+    }
     renderAccountBar(st);
     renderBanners(st);
     const v = mainView(st);
@@ -414,9 +506,9 @@ export function mountApp({ session, win = window }) {
       // 換頁時焦點移到頁面標題（鍵盤與螢幕報讀）；首次載入不搶焦點
       const title = main.querySelector('.page-title');
       if (title && !firstScreen && (hadFocusInMain || doc.activeElement === doc.body || doc.activeElement === main)) title.focus();
-    } else {
-      for (const card of cards.values()) card.render();
     }
+    // 結果元件一律依最新狀態更新（例如離線時停用送出；畫面重建時沿用的元件也要更新）
+    for (const card of cards.values()) card.render();
     ensureData();
   }
 
@@ -427,8 +519,8 @@ export function mountApp({ session, win = window }) {
     if (ui.route.name !== 'class') ui.classView = { key: null, status: 'idle', data: null, failure: null };
     render();
   });
-  win.addEventListener('offline', () => { ui.offline = true; ui.recovered = false; render(); });
-  win.addEventListener('online', () => { ui.offline = false; ui.recovered = true; render(); });
+  win.addEventListener('offline', () => { ui.offline = true; ui.recovered = false; session.setOnline(false); render(); });
+  win.addEventListener('online', () => { ui.offline = false; ui.recovered = true; session.setOnline(true); render(); });
   win.addEventListener('beforeunload', (e) => {
     if (session.hasPendingWork()) { e.preventDefault(); e.returnValue = ''; }
   });

@@ -103,14 +103,19 @@ export async function listClasses(db, workspaceId, { hooks } = {}) {
 
 /**
  * 單一班級。「沒有權限」與「不存在」回傳相同結果 { kind: 'inaccessible' }（SPEC §4.1 E1、§5 第 12 項）。
+ * onDenied：被拒時另外通知（例如自己空間的班級被拒＝權限可能已變更）；回傳值不受影響。
  * 其他讀取失敗（離線、額度用完）丟出 ReadError。
  */
-export async function readClass(db, workspaceId, classId, { hooks } = {}) {
+export async function readClass(db, workspaceId, classId, { hooks, onDenied } = {}) {
   try {
     const c = await guarded('class', hooks, () => serverDoc(db, classPath(workspaceId, classId)));
     return c ? { kind: 'class', class: classSummary(c) } : { kind: 'inaccessible' };
   } catch (err) {
-    if (err instanceof ReadError && err.failure === ReadFailure.DENIED) return { kind: 'inaccessible' };
+    if (err instanceof ReadError && err.failure === ReadFailure.DENIED) {
+      // 回傳與「不存在」相同；被拒的事實只交給呼叫者獨立確認帳號（REV-026），不改變回傳內容
+      if (onDenied) onDenied();
+      return { kind: 'inaccessible' };
+    }
     throw err;
   }
 }

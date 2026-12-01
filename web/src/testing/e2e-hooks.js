@@ -8,6 +8,11 @@
 //   probe()                    以目前登入者直接用 SDK 讀寫（SPEC §5 第 2 項：未開通帳號一律被拒）
 //   useGoogleAccount(account)  下一次按「使用 Google 帳號登入」時使用的模擬 Google 帳號
 //   failNextSignIn(code)       下一次登入以 Firebase Auth 的錯誤碼失敗（例如 auth/popup-closed-by-user）
+//   failNextSignOut(code)／holdSignOut()／holdTerminate()  登出失敗、登出延遲、實例結束延遲（REV-024、REV-023）
+//   keepOperations()／sendKept()／queryKept()            保存目前操作的參照，之後實際呼叫（REV-027）
+//   ioCount()                  資料層送出與查詢的次數（submit／query 的注入點被取用的次數）
+//   uiSnapshot()               畫面的快取（班級清單、班級摘要；REV-031 第 9 點）
+//   signInAs(account, remember) 不經畫面直接登入（模擬「另一個分頁登入了其他帳號」）
 //
 // 登入：Auth Emulator 的彈出視窗需要載入 apis.google.com 的程式，E2E 不依賴外部網站，
 // 因此測試建置以模擬的 Google 憑證（signInWithCredential）取代 signInWithPopup；
@@ -15,12 +20,27 @@
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, setDoc } from 'firebase/firestore';
 import { FAULT_INJECTION_MARKER, holdSubmit, loseResponse, queryUnavailable, quotaExhausted, readFault } from '../data/testing/faults.js';
+import { FirebaseConfigError, isDemoProject } from '../firebase/config.js';
 
-export function installTestHooks() {
+const gate = () => { let release; const p = new Promise((r) => { release = r; }); return { p, release }; };
+
+/** @param {{ options: { projectId: string }, emulators: object|null }} config 已驗證的設定 */
+export function installTestHooks(config) {
+  // REV-028：注入只能用在 demo- Emulator 專案；正式設定一律拒絕（不安裝、不啟動）
+  if (!config || !config.emulators || !isDemoProject(config.options?.projectId)) {
+    throw new FirebaseConfigError('測試注入只能在 demo- Emulator 專案啟用');
+  }
   const armed = { submit: [], query: [], read: [] };
   let session = null;
+  let ui = null;
   let nextAccount = null;
   let nextSignInError = null;
+  let nextSignOutError = null;
+  let signOutGate = null;
+  let terminateGate = null;
+  let kept = [];
+  let fbRef = null;
+  const io = { submit: 0, query: 0 };
 
   const merge = (list) => {
     const hooks = {};
@@ -54,6 +74,21 @@ export function installTestHooks() {
     },
     useGoogleAccount(account) { nextAccount = account; },
     failNextSignIn(code) { nextSignInError = code; },
+    failNextSignOut(code) { nextSignOutError = code; },
+    holdSignOut() { signOutGate = gate(); },
+    releaseSignOut() { signOutGate?.release(); signOutGate = null; },
+    holdTerminate() { terminateGate = gate(); },
+    releaseTerminate() { terminateGate?.release(); terminateGate = null; },
+    keepOperations() { kept = session.getState().operations.map((e) => e.op); return kept.length; },
+    async sendKept() { for (const op of kept) await op.send(); return kept.map((op) => op.getState().status); },
+    async queryKept() { for (const op of kept) await op.query(); return kept.map((op) => op.getState().status); },
+    ioCount: () => ({ ...io }),
+    async signInAs(account, remember = true) {
+      await fbRef.applyPersistence(remember);
+      const { sub, email, name } = account;
+      await signInWithCredential(fbRef.auth, GoogleAuthProvider.credential(JSON.stringify({ sub, email, email_verified: true, name })));
+    },
+    uiSnapshot: () => (ui ? JSON.parse(JSON.stringify({ classes: ui.classes, classView: ui.classView, route: ui.route, rememberDevice: ui.rememberDevice })) : null),
     disarm() { for (const k of Object.keys(armed)) armed[k] = []; },
     snapshot: () => session?.snapshot() ?? null,
     async probe() {
@@ -93,8 +128,27 @@ export function installTestHooks() {
   };
 
   return {
-    hooks: (kind) => merge(armed[kind] ?? []),
+    hooks: (kind) => {
+      if (kind in io) io[kind] += 1; // session 只在實際呼叫資料層時取用 submit／query 的注入點
+      return merge(armed[kind] ?? []);
+    },
+    async signOut(fb) {
+      fbRef = fb;
+      if (signOutGate) await signOutGate.p;
+      if (nextSignOutError) {
+        const code = nextSignOutError;
+        nextSignOutError = null;
+        throw Object.assign(new Error(code), { code });
+      }
+      return fb.signOut();
+    },
+    async terminateDb(fb, db) {
+      if (terminateGate) await terminateGate.p;
+      return fb.terminateDb(db);
+    },
+    attachUi(u) { ui = u; },
     async signIn(fb, { rememberDevice }) {
+      fbRef = fb;
       await fb.applyPersistence(rememberDevice);
       if (nextSignInError) {
         const code = nextSignInError;
@@ -106,8 +160,9 @@ export function installTestHooks() {
       const token = JSON.stringify({ sub, email, email_verified: emailVerified, name });
       return signInWithCredential(fb.auth, GoogleAuthProvider.credential(token));
     },
-    attach(s) {
+    attach(s, fb) {
       session = s;
+      fbRef = fb;
       window.__cmTest = api;
     },
   };

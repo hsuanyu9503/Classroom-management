@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）、變異 M3 回歸測試（PR #7）、allowlist upsert 修正（PR #8）都已合併，`main` `83d3196`。**M3 登入與帳號**在 `claude/m3-auth`（PR #6，已合併最新 `main`，待獨立審查，L3）。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）、變異 M3 回歸測試（PR #7）、allowlist upsert 修正（PR #8）都已合併，`main` `83d3196`。**M3 登入與帳號**在 `claude/m3-auth`（PR #6，L3）：第 1 輪獨立審查 REV-022～032 已修正（`docs/reviews/PR6-review-1.md`），**等待複驗**；負責人確認事項 C-1～C-6 待回覆。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -111,7 +111,7 @@
 | M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
 | M1 ✅ PR #2 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
 | M2 ✅ PR #4 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
-| M3 🔍 PR #6 審查中 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
+| M3 🔍 PR #6 第 1 輪修正、待複驗 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
 | M4 | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
 | M5 | 名冊與匯入（Excel／CSV／貼上） | L2 | 第 5 項；＋**§4.1 Gate：REV-010** |
 | M6 | E2E 全部＋四種尺寸截圖＋DESIGN §6 清單 | L2 | 全部；結果分「已通過／未執行／只經人工檢視」 |
@@ -150,13 +150,13 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **重複匯入的辨識策略必須明確定義，並經負責人確認**；不得直接依姓名推定學生身分。目前 `planRosterImport` 以「同座號＋同姓名」列為 `ALREADY_IN_ROSTER`，是**暫定**做法，M5 須改為 **D-44**：有學號比學號；沒有學號時座號或姓名相同者逐筆由老師確認。
 - **驗收**：每個入口都有「座號已被占用」「檢查後名冊被改」「重複匯入」的 E2E。
 
-**REV-021｜M3：測試注入模組不進正式建置**（PR #4 審查第 1 輪）　狀態：M3 已實作與測試（`check:bundle`、`check:bundle:e2e`、`test/e2e/production.spec.js`、`test/e2e/results.spec.js`），待審查
+**REV-021｜M3：測試注入模組不進正式建置**（PR #4 審查第 1 輪）　狀態：M3 已實作與測試（`check:bundle`、`check:bundle:e2e`、`test/e2e/production.spec.js`、`test/e2e/results.spec.js`）；PR #6 第 1 輪（REV-028）補上：測試建置也只能用 demo- Emulator、注入安裝前再次確認、以實際的 `dist-e2e` 產物完成回應遺失與額度用完（`test/e2e/dist-e2e.spec.js`），待複驗
 - 接上實際介面與測試建置後：
   - **正式建置**的負向測試：`dist/` 不含 `testing/faults.js` 與注入標記（`check:bundle`），而且正式程式無法開啟注入；
   - **測試建置**的正向測試：注入點可用，E2E 能以注入完成 SPEC §5 第 10、15 項。
 - `check:bundle` 目前只能證明「沒有被匯入」（`main.js` 尚未使用資料層）；M3 必須擴充為上述兩種測試。
 
-**REV-013-R3｜M3：嘗試紀錄與登入生命週期**（PR #4 第 3 輪複驗；第 4 輪保留並補充）　狀態：M3 已實作與測試（`web/src/app/session.js`、`test/unit/session.test.js`、`test/e2e/results.spec.js`），待審查；未完成序列的保留與捨棄在 M4／M5 接上畫面時驗收
+**REV-013-R3｜M3：嘗試紀錄與登入生命週期**（PR #4 第 3 輪複驗；第 4 輪保留並補充）　狀態：M3 已實作與測試（`web/src/app/session.js`、`test/unit/session.test.js`、`test/e2e/results.spec.js`）；PR #6 第 1 輪（REV-022、023、027）補上：立即隔離與安全收尾分開、操作綁定工作階段（舊操作參照不能 I/O）、退役一律在所有送出結束之後（`test/unit/review-pr6-r1.test.js`、`test/e2e/review-pr6.spec.js`），待複驗；未完成序列的保留與捨棄在 M4／M5 接上畫面時驗收
 - **同帳號重新登入**且仍保留「結果尚未確認」的操作時：**不得**呼叫 `resetAttemptRegistry()`，必須保留提交歷史（`reachedCommit`、`mayHaveWritten`、嘗試代數），重新登入後可查詢與重送同一操作（SPEC §4.3 第 6 點）。
 - **不得在操作仍執行中時清除**：`resetAttemptRegistry()` 在有操作執行中時會拒絕；M3 必須先讓執行中的操作結束（或等待），再清除。
 - **換帳號**：清除紀錄，已知的 `operationId` 轉為已退役，舊操作不得再被送出（送出回 `OPERATION_RETIRED`）；同時清除凍結操作與畫面（SPEC §4.2 第 5 點）。
@@ -197,6 +197,9 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **「確定未提交」的判定**（PR #4 第 2、3 輪）：只採用「從未有 callback 走到提交」或「伺服器驗證收據不存在」兩種證據，且同一操作沒有其他嘗試在進行中。依賴兩項：operationId 不離開分頁（若日後讓凍結操作跨分頁或持久化，必須重新設計），以及「已結束的提交 RPC 不會延遲套用」的假設（ARCHITECTURE §6.2）。M3 的生命週期規則見 §4.1 REV-013-R3 Gate。
 - **Emulator 交易競爭回 permission-denied**（M2 實測）：兩個分頁同時送出時，後送出的一方在 Emulator 得到 permission-denied（正式環境應為 aborted）。資料層以「再讀一次目標版本」判斷為衝突（ARCHITECTURE §6.2）；正式環境的行為須另外驗證（Q-09）。
 - **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後再讀同一文件仍被拒，新實例才正確。M3 以「每個登入工作階段一個 Firestore 實例」處理（ARCHITECTURE §6.3）；同一工作階段中權限改變（例如白名單恢復）仍需重新登入，正式環境須另外確認。
+- **跨分頁的 Auth 同步**（PR #6 第 1 輪發現，已核對 SDK 原始碼）：SDK 只在啟動時選定的保存方式上監聽其他分頁的 storage 事件；`initializeAuth` 的保存方式順序必須是 local 在前（ARCHITECTURE §6.3）。改順序前，之後才勾選常用裝置登入的分頁收不到其他分頁的登出。
+- **前一個帳號的送出一直不結束**（PR #6 第 1 輪）：新帳號要等它結束才啟用；超過 10 秒畫面提示重新整理（重新整理後先前的結果無法自動確認）。
+- **A4 離線時不自動送出**：只有 mock 證據（E2E 無法在登入流程中精確切換離線）。
 - **Google 彈出視窗沒有自動化測試**（M3）：Auth Emulator 的彈出視窗需要 `apis.google.com`；E2E 在測試建置以模擬憑證登入，彈出視窗的實際流程（含彈窗被擋）只經人工檢視程式，須在正式環境演練時手動確認。
 - **Firebase SDK 的 IndexedDB `firebase-heartbeat-database`**（M3 實測）：`@firebase/app` 自行建立，只存使用統計的日期，沒有帳號或資料；CLAUDE.md 禁止的是學生資料，這個資料庫是否可接受請負責人確認。
 - **Emulator 評估 allowlist 的 update 規則時內部錯誤**（M3 發現）：不帶前提的 `setDoc`（upsert）寫 `allowlist/{e}` 時，Emulator 同時評估 update 規則，在三元運算子處丟出 `IllegalStateException: ternary operator predicate is always boolean`，SDK 把錯誤當成可重試而一直重送，沒有回 `permission-denied`。網頁端不會發出這種寫入；正式環境的行為未知。**已由 PR #8 處理**：allowlist update 規則改寫三元運算子（行為不變）並新增 upsert Rules 測試；原因與範圍見上一條「Emulator 三元運算子缺陷」。
@@ -214,29 +217,24 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
-### M3（`claude/m3-auth`，2026-12-01，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium；合併 `main` `83d3196`〔PR #7、#8〕後重跑）
+### M3（`claude/m3-auth`，PR #6 第 1 輪審查修正後，2026-12-01，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
 
 | 項目 | 命令 | 結果 |
 |---|---|---|
-| 單元測試 | `npm run test:unit` | 已通過 191/191（M3 新增 `session.test.js` 13 項、`m3-ui.test.js` 12 項、`account.test.js` 7 項；另含 PR #7 的 1 項） |
-| E2E | `npm run test:e2e`（emulators:exec＋seed） | 已通過 45/45：測試建置 43、正式建置 2；本機連跑 3 次穩定 |
-| SPEC §5 第 1 項 | `login.spec.js` | 已通過：3 種網址未登入都回 A1；取消、彈窗被擋、網路錯誤的說明與重試 |
-| SPEC §5 第 2 項 | `login.spec.js` | 已通過：A3；直接以 SDK 讀寫 10 種都 `permission-denied`；第一次登入建立個人空間（A4） |
-| SPEC §5 第 10 項（REV-021 正向） | `results.spec.js` | 已通過：回應遺失 → 尚未確認 → 查詢結果／重送同一操作 → 只有一次修改 |
-| SPEC §5 第 11 項 | `results.spec.js` | 已通過：結果不明後撤銷白名單、重送被拒 → 目前無法存取；同帳號重新登入後查詢 |
-| SPEC §5 第 12 項 | `isolation.spec.js` | 已通過：別人的班、不存在的班、不存在的空間、不合法 ID 四種畫面完全相同 |
-| SPEC §5 第 13 項 | `isolation.spec.js` | 已通過：A 登出後 B 登入，畫面、記憶體快照、storage、網址都沒有 A 的資料 |
-| SPEC §5 第 15 項 | `results.spec.js` | 已通過：E2 離線提示與送出停用、恢復提示；E3 送出與讀取額度用完 |
-| REV-013-R3 Gate | `session.test.js`、`results.spec.js` | 已通過：同帳號重新登入保留並可查詢；換帳號清除並退役；送出中登出等結果、未確認時先確認 |
-| REV-021 負向 | `check:bundle`、`production.spec.js` | 已通過：正式建置不含注入標記、`__cmTest`、注入模組；頁面上沒有 `__cmTest` |
-| REV-021 正向 | `check:bundle:e2e`、`results.spec.js` | 已通過：測試建置含注入模組，E2E 以注入完成第 10、15 項 |
-| D-43 | `login.spec.js` | 已通過：未勾選＝sessionStorage、新分頁需要登入；勾選＝localStorage、新分頁仍登入 |
-| 四種尺寸截圖、無水平溢出 | `viewports.spec.js`（`SCREENSHOT_DIR=docs/screenshots/m3`） | 已通過：11 種畫面×4 尺寸，44 張截圖 |
-| 鍵盤操作 | `login.spec.js`、`results.spec.js` | 已通過：跳到主要內容、勾選、登入、班級切換、班級連結、登出；對話框 Escape 返回、焦點回到按鈕；焦點樣式可見 |
-| Rules、資料層 | `npm run test:rules`、`test:data` | 已通過 348/348（PR #8 修正後的 Rules）、47/47；M3 沒有修改 Rules 與資料層 |
-| lint、建置、安全檢查 | `npm run lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
+| 單元測試 | `npm run test:unit` | 已通過 213/213（第 1 輪新增 `review-pr6-r1.test.js` 17 項、`review-pr6-r1-config.test.js` 5 項） |
+| E2E | `npm run test:e2e`（emulators:exec＋seed） | 已通過 68/68：測試建置 63、正式建置 2、實際 `dist-e2e` 產物 3；連跑 2 次穩定 |
+| 第 1 輪反例（修正前，Reviewed Head `9344ab8`） | 見 `docs/reviews/PR6-review-1.md` | 單元 17/22 失敗（另 5 項是回歸防護）；E2E 15/19 失敗 |
+| SPEC §5 第 1、2、10～13、15 項 | `login.spec.js`、`results.spec.js`、`isolation.spec.js` | 已通過（同上一版，另加 REV-022～030 的反例） |
+| REV-013-R3 Gate | `session.test.js`、`review-pr6-r1.test.js`、`results.spec.js`、`review-pr6.spec.js` | 已通過：同帳號重新登入重新綁定；換帳號捨棄並退役（所有送出結束之後）；送出中登出等結果；舊操作參照不能 I/O |
+| REV-021 負向／正向 | `check:bundle`、`production.spec.js`；`check:bundle:e2e`、`dist-e2e.spec.js` | 已通過：正式建置不含注入點；**實際測試建置產物**可注入；非 demo- 設定被拒 |
+| D-43 | `login.spec.js`、`review-pr6.spec.js` | 已通過：預設不勾（登出後也重設）；未勾選＝sessionStorage、實際關閉分頁後需要登入；勾選＝localStorage |
+| 四種尺寸截圖、無水平溢出 | `viewports.spec.js` | 已通過：14 種畫面×4 尺寸，56 張（新增轉換中、登出沒有完成、重新整理後） |
+| 鍵盤操作 | `login.spec.js`、`results.spec.js` | 已通過 |
+| Rules、資料層 | `npm run test:rules`、`test:data` | 已通過 348/348、47/47（未修改） |
+| lint、建置、安全檢查 | `lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
+| A4 離線時不自動送出 | — | 只有 mock 證據 |
 | Google 彈出視窗的實際流程 | — | **未執行**（需要 `apis.google.com`；只經人工檢視程式） |
-| 螢幕報讀、`prefers-reduced-motion` | — | 只經人工檢視（沒有動畫；`aria-live`、標題焦點） |
+| 螢幕報讀、`prefers-reduced-motion` | — | 只經人工檢視 |
 | 正式環境 | — | 未執行（Q-09 之後） |
 
 ### allowlist upsert 修正（`claude/allowlist-upsert-rules`，2026-12-01，本機 Node 22＋Firestore Emulator v1.22.0／firebase-tools 15.37.0）
@@ -363,3 +361,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-01 | Claude Code | 確認為 Emulator 缺陷（三元分支內的相依 get），與 `resource == null` 無關；allowlist update 改寫為 `&&`／`||`，行為不變；新增 upsert Rules 測試 40 項（`claude/allowlist-upsert-rules`，L3）；等待獨立深度審查 |
 | 2026-12-01 | Claude Code | PR #7 合併後，`claude/allowlist-upsert-rules`（PR #8）合併最新 `main` `04d4a22`；解決 HANDOFF 衝突（兩邊的測試結果與交接紀錄都保留）；`firestore.rules` 修正內容不變；重跑 Rules 348/348、單元 159/159、lint、安全檢查通過 |
 | 2026-12-01 | Claude Code | PR #7、#8 合併後，`claude/m3-auth`（PR #6）合併最新 `main` `83d3196`；解決 HANDOFF 衝突（各 PR 的狀態、測試結果與交接紀錄都保留；M3 發現的 allowlist 風險標示已由 PR #8 處理）；ARCHITECTURE 無衝突；在 PR #8 修正後的 Rules 上重跑：單元 191、Rules 348、資料層 47、E2E 45、兩種建置檢查、lint、安全檢查全部通過 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #6 第 1 輪獨立深度審查（Reviewed Head `9344ab8`）：REQUEST CHANGES，REV-022～031（阻擋 022～026）、REV-032 建議 |
+| 2026-12-01 | Claude Code | REV-022～032 修正：立即隔離與安全收尾分開、操作綁定工作階段、登出失敗不回報成功、常用裝置重設、權限撤銷清除、A4 失敗復原、重新整理後說明、測試建置只用 demo-；另發現並修正跨分頁 Auth 同步（保存方式順序）；新增負責人確認事項 C-6；ARCHITECTURE A1.11；等待複驗 |

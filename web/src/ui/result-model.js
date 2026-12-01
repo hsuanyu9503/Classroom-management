@@ -10,10 +10,11 @@ export const QUOTA_MESSAGE = '今日免費用量已用完，請於台灣時間�
  * @param {{ label: string, operationId: string, offline?: boolean, reread?: 'loading'|'ok'|'failed'|null, restored?: boolean }} o
  *   label：這個操作的名稱（例如「建立個人空間」）
  *   restored：同一個帳號重新登入後恢復的操作（SPEC §4.3 第 6 點：可以查詢結果）
+ *   rereadWhat：完成後重新讀取的對象（例如「帳號資料」；REV-032）
  * @returns {{ tone: string, badge: string, title: string, body: string[], small: string|null,
  *            actions: { id: string, label: string, disabled: boolean }[] }}
  */
-export function resultModel(s, { label, operationId, offline = false, reread = null, restored = false }) {
+export function resultModel(s, { label, operationId, offline = false, reread = null, restored = false, rereadWhat = '最新內容' }) {
   const opNo = `操作編號：${operationId}`;
   if (s.phase === OperationPhase.SENDING || s.phase === OperationPhase.QUERYING || s.status === null) {
     return {
@@ -30,9 +31,9 @@ export function resultModel(s, { label, operationId, offline = false, reread = n
     case SubmitStatus.COMPLETED: {
       const version = s.receipt?.currentVersion;
       const after = {
-        loading: '正在重新讀取最新內容…',
-        ok: '下方是重新讀取後的最新內容。',
-        failed: `${label}已完成，但無法重新讀取，畫面可能不是最新內容。`,
+        loading: `正在重新讀取${rereadWhat}…`,
+        ok: `已重新讀取${rereadWhat}，畫面是最新的內容。`,
+        failed: `${label}已完成，但無法重新讀取${rereadWhat}，畫面可能不是最新內容。`,
       }[reread] ?? null;
       return {
         tone: 'done',

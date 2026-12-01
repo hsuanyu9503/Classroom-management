@@ -125,7 +125,9 @@ test.describe('REV-013-R3 Gate：登入生命週期', () => {
     const opId = await unknownThenForbidden(page, acct);
     await resultCard(page).getByRole('button', { name: '重新登入' }).click();
     await expect(page.getByRole('button', { name: '使用 Google 帳號登入' })).toBeVisible();
-    await expect(page.locator('#main')).toContainText(`以 ${acct.email} 重新登入後，可以查詢先前尚未確認的操作`);
+    // REV-032：提示同一個帳號，但不向下一位使用者揭露完整 email
+    await expect(page.locator('#main')).toContainText(`以同一個帳號（${acct.email.slice(0, 1)}•••@example.test）重新登入後，可以查詢先前尚未確認的操作`);
+    await expect(page.locator('#main')).not.toContainText(acct.email);
     await expect(resultCard(page)).toHaveCount(0); // 登出期間不顯示
     await setAllowlist(acct.email, 'active'); // 管理者恢復
     await signIn(page, acct);

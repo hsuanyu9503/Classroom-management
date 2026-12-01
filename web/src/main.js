@@ -1,11 +1,11 @@
 import { onAuthStateChanged } from 'firebase/auth';
-import { FirebaseConfigError, loadFirebaseConfig } from './firebase/config.js';
+import { FirebaseConfigError, loadFirebaseConfig, mustUseDemo } from './firebase/config.js';
 import { initFirebase } from './firebase/init.js';
 import { createSession } from './app/session.js';
 import { checkAccess } from './data/account.js';
 import { bootstrapCommand } from './app/bootstrap-command.js';
 import { queryReceipt, resetAttemptRegistry, submitCommand } from './data/submit.js';
-import { mountApp } from './ui/app.js';
+import { hadPendingBeforeReload, mountApp } from './ui/app.js';
 
 /* global __APP_VERSION__ */
 
@@ -17,7 +17,8 @@ versionEl.textContent = `v${__APP_VERSION__}`;
 
 async function start() {
   try {
-    const config = await loadFirebaseConfig({ requireDemo: import.meta.env.DEV });
+    // 開發與 E2E 測試建置只接受 demo- Emulator 專案（REV-028）
+    const config = await loadFirebaseConfig({ requireDemo: mustUseDemo(import.meta.env) });
     if (config.emulators) bannerEl.hidden = false;
     const fb = initFirebase(config);
 
@@ -25,23 +26,27 @@ async function start() {
     let faults = null;
     if (import.meta.env.MODE === 'e2e') {
       const { installTestHooks } = await import('./testing/e2e-hooks.js');
-      faults = installTestHooks();
+      faults = installTestHooks(config); // 安裝前再次確認是 demo- Emulator 專案，否則丟出錯誤、不啟動
     }
 
+    const afterReload = hadPendingBeforeReload(); // SPEC §4.3 第 5 點
     const session = createSession({
       platform: {
         onAuthStateChanged: (cb) => onAuthStateChanged(fb.auth, cb),
+        currentUser: () => fb.auth.currentUser,
         // 測試建置以 Auth Emulator 的模擬 Google 憑證取代彈出視窗（登入保留方式仍依 D-43 設定）
         signInWithGoogle: faults ? (o) => faults.signIn(fb, o) : fb.signInWithGoogle,
-        signOut: fb.signOut,
+        signOut: faults ? () => faults.signOut(fb) : fb.signOut,
         createDb: fb.createDb,
-        terminateDb: fb.terminateDb,
+        terminateDb: faults ? (db) => faults.terminateDb(fb, db) : fb.terminateDb,
       },
       data: { checkAccess, submitCommand, queryReceipt, resetAttemptRegistry, bootstrapCommand },
       faults,
+      options: { online: navigator.onLine, afterReload },
     });
-    faults?.attach(session);
-    mountApp({ session });
+    faults?.attach(session, fb);
+    const view = mountApp({ session, afterReload });
+    faults?.attachUi(view.ui);
   } catch (error) {
     const reason = error instanceof FirebaseConfigError ? error.message : '未預期的錯誤';
     statusEl.dataset.state = 'error';

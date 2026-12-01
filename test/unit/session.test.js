@@ -131,7 +131,7 @@ describe('REV-013-R3 Gate：同帳號重新登入保留、換帳號清除並退�
     await until(() => h.session.getState().phase === Phase.SIGNED_OUT);
     assert.equal(h.session.getState().notice.type, Notice.REAUTH);
     assert.equal(h.session.getState().operations.length, 0); // 畫面不顯示
-    assert.deepEqual(h.session.heldFor(), { email: A.email, count: 1 });
+    assert.deepEqual(h.session.heldFor(), { email: 'a•••@example.test', count: 1 }); // REV-032：遮蔽 email
     assert.ok(!h.log.includes('retire'));
     assert.ok(h.log.includes('terminate1')); // Firestore 實例結束
     h.emit(A);
@@ -224,7 +224,7 @@ describe('REV-013-R3 Gate：同帳號重新登入保留、換帳號清除並退�
     h.emit(null);
     await until(() => h.session.getState().phase === Phase.SIGNED_OUT);
     assert.equal(h.session.getState().notice.type, Notice.SESSION_ENDED);
-    assert.deepEqual(h.session.heldFor(), { email: A.email, count: 1 });
+    assert.deepEqual(h.session.heldFor(), { email: 'a•••@example.test', count: 1 }); // REV-032：遮蔽 email
     assert.ok(!h.log.includes('retire'));
   });
 

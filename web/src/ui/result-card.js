@@ -19,7 +19,7 @@ export function createResultCard(entry, { offline, reread, onAction }) {
 
   function render() {
     const s = entry.op.getState();
-    const m = resultModel(s, { label: entry.label, operationId: entry.id, offline: offline(), reread: reread(), restored: !!entry.restored });
+    const m = resultModel(s, { label: entry.label, operationId: entry.id, offline: offline(), reread: reread(), restored: !!entry.restored, rereadWhat: entry.kind === 'bootstrap' ? '帳號資料' : undefined });
     const key = JSON.stringify(m);
     if (key === lastKey) return;
     lastKey = key;

@@ -39,6 +39,19 @@ export async function setAllowlist(email, status) {
   });
 }
 
+export async function setPrincipalStatus(uid, status) {
+  await adminDb.doc(`principals/${uid}`).update({ status });
+}
+
+/** 在使用者自己的空間放一個虛構班級（Admin SDK；模擬 M4 之後才有的建班） */
+export async function addClass(uid, { classId = 'CLASS-E2E', name = 'E2E 班（虛構）' } = {}) {
+  const w = `ws_${uid}`;
+  await adminDb.doc(`workspaces/${w}/classes/${classId}`).set({
+    workspaceId: w, classId, name, termId: '115-1', teachingRole: 'homeroom_teacher', subject: null, status: 'active', version: 1,
+  });
+  return { workspaceId: w, classId, name };
+}
+
 export async function principalByEmail(email) {
   const snap = await adminDb.collection('principals').where('email', '==', email).get();
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -49,11 +62,14 @@ export async function gotoApp(page, path = '/') {
   await expect(page.locator('#main')).not.toContainText('載入中…', { timeout: 15_000 });
 }
 
-/** 在登入頁按「使用 Google 帳號登入」（測試建置以模擬的 Google 帳號取代彈出視窗） */
-export async function signIn(page, account, { remember = false } = {}) {
+/**
+ * 在登入頁按「使用 Google 帳號登入」（測試建置以模擬的 Google 帳號取代彈出視窗）。
+ * 「這是我的常用裝置」只在 remember === true 時由測試勾選；其他情況**不碰**勾選框，
+ * 畫面的預設狀態由測試自己驗證（REV-031：helper 不得自動修正待驗證的介面狀態）。
+ */
+export async function signIn(page, account, { remember } = {}) {
   await page.evaluate((a) => window.__cmTest.useGoogleAccount(a), account);
-  const box = page.getByLabel('這是我的常用裝置');
-  if ((await box.isChecked()) !== remember) await box.setChecked(remember);
+  if (remember === true) await page.getByLabel('這是我的常用裝置').check();
   await page.getByRole('button', { name: '使用 Google 帳號登入' }).click();
 }
 

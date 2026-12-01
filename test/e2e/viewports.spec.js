@@ -71,6 +71,27 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByTestId('recovered-banner')).toBeVisible();
     });
 
+    test('PR #6 第 1 輪新增的畫面：轉換中（實例結束延遲）、登出沒有完成、重新整理後的說明', async ({ page }) => {
+      await gotoApp(page);
+      await signInReady(page, SEED.sc01);
+      await page.evaluate(() => { window.__cmTest.holdTerminate(); window.__cmTest.failNextSignOut('auth/network-request-failed'); });
+      await page.getByTestId('logout').click();
+      await expect(page.getByTestId('transition')).toBeVisible();
+      await shot(page, vp, 'transition');
+      await page.evaluate(() => window.__cmTest.releaseTerminate());
+      await expect(page.getByTestId('sign-out-failed')).toBeVisible();
+      await shot(page, vp, 'sign-out-failed');
+      await page.getByTestId('retry-sign-out').click();
+      await expect(page.getByRole('button', { name: '使用 Google 帳號登入' })).toBeVisible();
+      await arm(page, 'submit', 'quota');
+      await signIn(page, await freshAccount(`vpr-${vp.name}`));
+      await expect(resultCard(page)).toHaveAttribute('data-status', 'unknown');
+      page.on('dialog', (d) => d.accept());
+      await page.reload();
+      await expect(page.getByTestId('bootstrap-manual')).toBeVisible();
+      await shot(page, vp, 'after-reload');
+    });
+
     test('登出確認對話框（有結果尚未確認的操作）', async ({ page }) => {
       await gotoApp(page);
       await arm(page, 'submit', 'loseResponse');
