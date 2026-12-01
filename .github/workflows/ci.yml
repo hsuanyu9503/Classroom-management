@@ -29,9 +29,10 @@ jobs:
       - run: npm run lint
       - run: npm run test:unit
       - run: npm run build
+      - run: npm run check:bundle
 
   emulator:
-    name: Emulator：smoke・seed・Rules 測試（demo-classroom-management）
+    name: Emulator：smoke・seed・Rules・資料層測試（demo-classroom-management）
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,6 +48,7 @@ jobs:
       - run: npm ci
       - run: npm run test:emulator-smoke
       - run: npm run test:rules
+      - run: npm run test:data
 
   e2e:
     name: E2E（Playwright）

@@ -1,6 +1,11 @@
 # ARCHITECTURE｜系統架構、資料模型與權限（Spark 版）
 
 > 版本：A1.3（草案）　｜　更新：2026-11-30
+> A1.8：PR #4 第 3 輪（REV-013-R3）：SDK 內部重試與提交階段納入判定、版本衝突經 SDK 提交驗證後才結案、嘗試紀錄的退役規則。
+> A1.9：PR #4 第 4 輪（REV-013-R4）：「沒有其他嘗試」改以嘗試代數判定（不只看當下的進行中數量）；記錄已結束的提交是否可能已寫入；收據不存在但版本仍允許時，不再只靠「已結束的 RPC 不會延遲套用」的假設結案。
+> A1.7：PR #4 第 2 輪複驗修正（REV-013-R2、015-R2、016-R2、018-R2）：被拒後以「唯一嘗試」判定確定未提交、收據與版本一致讀取、非普通物件契約、序列執行鎖。
+> A1.6：PR #4 獨立審查第 1 輪修正（REV-013～019）：被拒後先查收據、確認讀取只用伺服器、真正不可變的計畫與狀態、執行鎖、階段式錯誤。
+> A1.5：M2 資料存取層（§6.2）。
 > A1.4：PR #2 獨立審查修正（REV-001～008）：名冊每批 4 人＋雙向驗證（D-40）、課表與調課每格／每筆一份文件（D-41）、所有命令的完整 intent 契約、平台管理者能力疊加（D-39）。
 > A1.3：M1 實作後補上欄位細節、收據讀取（D-37）、平台管理者標記（D-38）與 §6.1 樣板細節。
 > A1.2：負責人決定班級不共用（D-33）、科任班依節次點名（D-34）、教師課表＋臨時調課（D-35）。
@@ -258,6 +263,51 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **已知 SDK 行為**（Emulator 實測）：同一個 Firestore 實例讀取某文件被拒後，權限改變再讀同一文件仍被拒；新的實例才得到正確結果。M2／M3 需要處理（例如白名單新增後重新登入），並在正式環境另外確認。
 
 - 之後的功能（點名登記、作業狀態、成績）都套用同一樣板：current＋revision＋receipt＋event＋audit；若某類操作不需要收據，須在該批 SPEC 寫明理由並經負責人同意。
+
+### 6.2 資料存取層（M2，`web/src/data/`）
+
+| 模組 | 內容 | 依賴 Firebase |
+|---|---|---|
+| `commands.js` | 13 種命令工廠（產生深度凍結的命令）與 `apply`（交易中依讀到的內容產生寫入後的內容） | 否 |
+| `template.js` | `buildWrites`（目標＋revision＋receipt＋event＋audit＋附帶文件；版本不符丟出 `VERSION_CONFLICT`）、`compareReceipt`（完整命令比對） | 否 |
+| `submit.js` | `submitCommand`（一次交易＝一個操作，回傳送出狀態，不丟出例外）、`queryReceipt` | 是 |
+| `errors.js` | 送出狀態與錯誤對應（§6 表格） | 否 |
+| `operation.js` | 單一凍結操作：送出中合併、結果不明時查詢或重送同一操作、`createOperationSlot` 同時只有一個未解決的操作 | 否 |
+| `sequence.js` | 依序送出多個操作（REV-010、REV-012）：每步只凍結一次、逐步狀態、續傳時先查詢 | 否 |
+| `roster.js` | 匯入計畫（一次凍結批次、operationId、學生與在籍 ID；檢查空白姓名、座號、重複）、每批送出前讀最新名冊再檢查座號 | 否 |
+| `timetable.js` | 多格課表：每格一個凍結命令 | 否 |
+| `reads.js` | 受控寫入需要的讀取（最新名冊） | 是 |
+| `testing/faults.js` | 測試注入點（回應遺失、額度用完、查詢失敗）；正式網頁不得匯入，`npm run check:bundle` 檢查 | — |
+
+**實作上的決定**（M2）：
+- **時間戳記**：組裝時用佔位符 `TS`，送出前換成 `serverTimestamp()`；修訂的 `changedFields` 把時間戳記欄位一律算成變動。
+- **第一次登入**（D-37 例外）：交易改讀自己的 principal；已存在時以收據判斷「本操作已完成」，否則回報衝突（`ALREADY_BOOTSTRAPPED`，確定未寫入）。
+- **確定未提交的判定**（REV-013、R2、R3、R4）：
+  - **SDK 行為**（firebase 13.4.0／`@firebase/firestore` 4.20.0，已核對原始碼）：`runTransaction` 最多 5 次；提交錯誤為 `aborted`、`failed-precondition`、`already-exists` 或非永久性錯誤（`unavailable`、`deadline-exceeded`、`internal`、`unknown`、`cancelled`、`resource-exhausted`、`unauthenticated`）時，重新執行整個 callback；callback 丟出的錯誤不重試、不提交；callback 正常回傳時，對讀過但沒有寫的文件附上驗證前提（VerifyMutation）一起提交。
+  - **提交階段**：callback 產生寫入、交給 SDK 提交時，標記這個 `operationId` 的 `reachedCommit`。之後的提交可能已在伺服器套用、只是回應遺失（SDK 會再執行 callback），所以不再以「這次被拒」推論未提交。
+  - **版本衝突與已建立**：callback 不丟出例外，改為回傳結果、**交給 SDK 提交驗證**讀過的收據與目標。驗證成功＝「收據不存在、版本不符」在提交時同時成立；若收據在讀取後出現，驗證失敗，SDK 重新執行 callback 而讀到收據（已完成或 MISMATCH）。驗證成功且同一操作沒有其他嘗試在進行中＝**衝突**（確定未寫入）；有其他嘗試＝**結果尚未確認**。驗證提交本身無法完成＝結果尚未確認。
+  - **沒有其他嘗試**（R4）：判定當下 `inFlight === 1`，**而且**本次開始之後沒有新的嘗試（嘗試代數 `started` 沒有改變）。只看當下的 `inFlight` 會漏掉「在本次讀取或驗證之後才開始、而且已經完成」的嘗試。
+  - **可能已寫入**（R4，`mayHaveWritten`）：已結束的提交中，有任何一次成功、或結果不明（callback 走到提交之後又被 SDK 重新執行；或呼叫結束時最後一次提交回的不是 `permission-denied`）。只有 Rules 明確拒絕（`permission-denied`）保證那次提交未寫入。進行中的提交由上一點涵蓋。
+  - **被拒時**：先做一致讀取（唯讀交易，提交時驗證）。在「沒有其他嘗試」的前提下（否則＝結果尚未確認）：
+    - 相同收據＝已完成、不同收據＝MISMATCH；
+    - 收據不存在、先前結果不明（`afterUnknown`）＝目前無法存取（SPEC §4.3）；
+    - 收據不存在、**目標版本已不允許這個命令**＝衝突：這個命令的每次提交都帶著「目標仍是讀到的版本」的前提，目標改變後任何先前的提交（包括之後才到達的）都不可能成功；收據不存在表示也沒有在改變之前套用；
+    - 收據不存在、版本仍允許：沒有可能已寫入的提交＝未獲允許；否則＝目前無法存取（**不只因收據當下不存在而結案**）；
+    - 確認讀取失敗（沒有伺服器證據）：從來沒有 callback 走到提交＝未獲允許；否則＝結果尚未確認／目前無法存取。
+    - 不以「目前沒有權限」推論先前未寫入。
+  - **第 3 輪的假設已不再是結案依據**：「已向 client 回報錯誤而結束的提交 RPC，不會在之後才被套用」。現在結果不明的提交只在版本已不允許時結案（衝突），版本仍允許時一律保留結果不明。仍依賴的事實（已核對 SDK 原始碼，只經人工檢視）：交易內寫入讀過的文件時帶有版本前提；Rules 拒絕的提交不會套用。
+  - **前提（不變條件）**：`operationId` 只存在產生它的分頁記憶體中，不傳給其他分頁、實例或 client（SPEC §4.3 第 5 點）；同一分頁的所有嘗試都由 `submit.js` 的嘗試紀錄涵蓋。
+  - **測試注入點**：`hooks.duringTransaction`（主交易讀收據與讀目標之間）、`hooks.duringConfirm`（確認交易讀收據與讀目標之間）、`hooks.afterConfirmRead`（確認交易驗證完成之後、判定之前）；只由測試傳入。
+  - **嘗試紀錄的生命週期**：`resetAttemptRegistry()` 在有操作執行中時拒絕；清除時已知的 `operationId` 轉為**已退役**，之後送出一律回 `ERROR`（`OPERATION_RETIRED`），不會被誤認為全新的首次操作。M3 的規則見 HANDOFF §4.1 REV-013-R3 Gate。
+  - 背景：Emulator 的交易用鎖，兩個分頁同時送出時，後送出的一方可能得到 `permission-denied`（正式環境為 `aborted` 後由 SDK 重試）。
+- **確認用的讀取只用伺服器**（REV-014）：查詢結果、被拒後確認、名冊凍結前的最新名冊，一律 `getDocFromServer`／`getDocsFromServer`，並拒絕 `fromCache` 或 `hasPendingWrites` 的快照（`STALE_READ`）；離線或被拒時丟出例外，**不回傳快取**，也不當成「不存在」。交易內的讀取本來就由伺服器提供。
+- **查詢結果的第一次登入例外**（REV-019）：`workspace.bootstrap` 先讀自己的 principal；不存在或個人空間不是 `ws_{uid}` 時，伺服器確認本操作尚未提交（`not-found`），**不讀**無權限的收據路徑（避免 SDK 記住被拒）。
+- **不可變**（REV-015、REV-015-R2）：命令、匯入計畫、序列步驟、多格課表的 steps、操作與序列的狀態快照，都是與呼叫者隔離（深複製）、深度凍結的副本；`deepFreeze` 即使父物件已凍結也處理子物件。`deepCopy` 的支援型別：基本型別、普通物件（prototype 為 `Object.prototype` 或 `null`）、陣列、`TS` 佔位符、Timestamp（不可變的值型別，保留原物件並凍結）；其他物件（Date、Map、Set、一般類別）一律拒絕。輸入邊界：`batchSize` 1–4 的整數、最新名冊版本 0 以上的整數、`workspaceId`／`classId`／actor 必填。
+- **執行鎖**（REV-016）：`send`／`query` 先建立 `inFlight`（涵蓋到狀態更新），再非同步地通知 listener 與執行 I/O；listener 重入、listener 例外、`submit`／`query` 同步丟出或 rejection 都不會造成重複送出或中斷。MISMATCH 不再送出，但原操作保留，需要 `acknowledgeMismatch` 才能清除。
+- **序列執行鎖**（REV-016-R2）：`run()` 先建立執行鎖，再於下一個 microtask 執行；freeze／submit／query 同步重入都拿到同一個 promise。
+- **階段式結果**（REV-017、018、018-R2）：序列的每一步記錄 `stage`（freeze／submit／query）、狀態、錯誤碼與 quota，`run()` 永遠不丟出例外。凍結前讀取失敗＝`not_sent`（沒有命令、不查詢收據、下次重新凍結）。續傳時只有 query **正常回傳**的伺服器確認不存在（`not-found`）才自動重送；query 丟出例外時一律記為 `query-failed`（原錯誤碼放在 `cause`），不論錯誤碼為何都不自動重送；查詢失敗或被拒保留原狀態，使用者明確要求（`resendUnconfirmed`）才重送同一操作。
+- **名冊分批的座號**：凍結每一批前讀最新名冊檢查座號；凍結後到提交前若另一個分頁改了名冊，`meta/roster` 版本改變，該批得到版本衝突，所以不會產生重複座號（前提是所有名冊修改都經過 `meta/roster`）。
+- **讀取成本**：每批名冊送出前讀一次在籍清單，30 人分 8 批約多 8 次清單讀取（每次約為班級人數）。
 
 ## 7. 技術選擇
 

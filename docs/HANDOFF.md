@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）與 D-33～D-35 文件（PR #3）已合併（`main` `8e4e008`）；**M1** 在 `claude/m1-rules`（PR #2）。ChatGPT 獨立審查第 1 輪 REQUEST CHANGES（REV-001～008），已逐條修正（`docs/reviews/PR2-review-1.md`）。第 2 輪最終增量複驗（Reviewed Head `d5b70d4`）：**CONDITIONAL APPROVAL**，REV-001～008 全數 CLOSED；第 2 輪要求的文件收尾（REV-009～012）已完成，**等待最終增量核對**。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0、D-33～D-35 文件、M1 已在 `main` `40ff0bb`。**M2** 資料存取層在 `claude/m2-data-layer`（PR #4）：第 1～2 輪審查項目已關閉（REV-020、021 為 Gate）；第 3 輪 REV-013-R3 A／B／C 已 PASS；第 4 輪只剩 REV-013-R4，已修正（`docs/reviews/PR4-review-4.md`），**等待 REV-013 針對性最終複驗**。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -13,7 +13,7 @@
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
-- 下一步：ChatGPT 最終增量核對 → 負責人合併 PR #2 → M2 資料存取層（須通過 §4.1 的 M2 Gate）（須依 ARCHITECTURE §6.1 的 intent 契約實作 `OPERATION_REUSE_MISMATCH`）。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
+- 下一步：PR #4 送 ChatGPT 複驗 → 所有阻擋性問題關閉後由負責人合併 → M3 登入與帳號（須通過 §4.1 的 REV-021 Gate）。Q-18、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -107,8 +107,8 @@
 | 步驟 | 內容 | 風險 | 完成條件（SPEC §5） |
 |---|---|---|---|
 | M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
-| M1 ✅ 條件核准（待最終核對） | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
-| M2 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
+| M1 ✅ PR #2 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
+| M2 🔍 審查中 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
 | M3 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（移植 ver.Next `web/app.js` 的狀態機） | L3 | 第 1、2、12、13、15 項 |
 | M4 | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
 | M5 | 名冊與匯入（Excel／CSV／貼上） | L2 | 第 5 項；＋**§4.1 Gate：REV-010** |
@@ -120,12 +120,12 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 
 M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒有通過，該步驟不得宣稱完成。本階段只建立規格與 Gate，不提前開發。
 
-**M2 共同（保留自 SPEC §5、ARCHITECTURE §6）**
+**M2 共同（保留自 SPEC §5、ARCHITECTURE §6）**　狀態：M2 資料層已實作與測試（`test/unit/data-core.test.js`、`test/data/submit.test.js`），待審查
 - **完整命令比對**：收據已存在時，比對凍結命令與收據的 `commandType`、`targetType`、`targetId`、`expectedVersion`、`intent`（契約見 ARCHITECTURE §6.1）。全部相同＝已完成，任何不同＝`OPERATION_REUSE_MISMATCH`。每種命令都要有「同一 `operationId`、不同輸入」的測試。
 - **回應遺失**（SPEC §5 第 10 項）：測試注入「交易成功後回應遺失」→ 顯示「結果尚未確認」→ 查詢結果取得同一份收據 → 只有一次修改。
 - **版本衝突**（SPEC §5 第 8 項）：`expectedVersion` 不符 → `VERSION_CONFLICT`，不覆蓋；重新讀取後由使用者建立**新**操作。
 
-**REV-010｜M2、M5：名冊分批匯入**
+**REV-010｜M2、M5：名冊分批匯入**　狀態：M2 資料層部分已實作與測試（`roster.js`、`sequence.js`、`test/data/sequence.test.js`）；畫面與 E2E 在 M5
 - **分批**：每批最多 4 人（D-40），依序送出，同一班同時只有一批在處理。
 - **逐批版本**：每批以最新的 `meta/roster` 版本作為 `expectedVersion`。衝突時重新讀取名冊、重新檢查，才能為剩下的人建立新的批次操作；不得自動覆蓋。
 - **座號檢查**：每批送出前，與「最新名冊＋本次已完成的批次」比對座號與學生是否重複（Rules 只檢查同一批之內）。
@@ -143,7 +143,26 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **日曆與補課日**：D-42 格式經負責人確認後實作。假日不顯示課程；補課日依指定的星期顯示（SPEC §5 第 6 項）。
 - **驗收**：上述每一項都有單元測試（實際課表解析）與 E2E。
 
-**REV-012｜M2、M4：多格課表的逐筆受控寫入**
+**REV-020｜M5：既有座號檢查與重複匯入辨識**（PR #4 審查第 1 輪）
+- 所有名冊新增與座號調整的入口（匯入、貼上、手動新增、調整座號）都必須在送出前，以**伺服器讀取**的最新名冊檢查既有座號，並以 `meta/roster` 版本保證「檢查之後名冊被改就衝突」。
+- **重複匯入的辨識策略必須明確定義，並經負責人確認**；不得直接依姓名推定學生身分。目前 `planRosterImport` 以「同座號＋同姓名」列為 `ALREADY_IN_ROSTER`，是**暫定**做法，M5 須依確認的策略修改（例如以學號比對，或交由使用者逐筆確認）。
+- **驗收**：每個入口都有「座號已被占用」「檢查後名冊被改」「重複匯入」的 E2E。
+
+**REV-021｜M3：測試注入模組不進正式建置**（PR #4 審查第 1 輪）
+- 接上實際介面與測試建置後：
+  - **正式建置**的負向測試：`dist/` 不含 `testing/faults.js` 與注入標記（`check:bundle`），而且正式程式無法開啟注入；
+  - **測試建置**的正向測試：注入點可用，E2E 能以注入完成 SPEC §5 第 10、15 項。
+- `check:bundle` 目前只能證明「沒有被匯入」（`main.js` 尚未使用資料層）；M3 必須擴充為上述兩種測試。
+
+**REV-013-R3｜M3：嘗試紀錄與登入生命週期**（PR #4 第 3 輪複驗；第 4 輪保留並補充）
+- **同帳號重新登入**且仍保留「結果尚未確認」的操作時：**不得**呼叫 `resetAttemptRegistry()`，必須保留提交歷史（`reachedCommit`、`mayHaveWritten`、嘗試代數），重新登入後可查詢與重送同一操作（SPEC §4.3 第 6 點）。
+- **不得在操作仍執行中時清除**：`resetAttemptRegistry()` 在有操作執行中時會拒絕；M3 必須先讓執行中的操作結束（或等待），再清除。
+- **換帳號**：清除紀錄，已知的 `operationId` 轉為已退役，舊操作不得再被送出（送出回 `OPERATION_RETIRED`）；同時清除凍結操作與畫面（SPEC §4.2 第 5 點）。
+- **未完成的序列**（名冊分批、多格課表）：同帳號重新登入時保留序列狀態與已凍結的命令，續傳沿用；換帳號或登出時一併捨棄，不得在新帳號下續傳。
+- **清除歷史不得讓已送出過的舊 `operationId` 被誤認為全新的首次操作**（退役規則已實作；M3 不得以其他方式繞過，例如重新載入資料層模組而保留舊操作）。
+- **驗收**：E2E 涵蓋同帳號重新登入後查詢、換帳號後舊操作無法送出、登出時操作執行中的處理。
+
+**REV-012｜M2、M4：多格課表的逐筆受控寫入**　狀態：M2 資料層部分已實作與測試（`timetable.js`、`sequence.js`）；畫面與 E2E 在 M4
 - 一次編輯多格時，每一格是一個獨立的受控寫入，各自凍結 `operationId` 與 `expectedVersion`，依序送出。
 - **部分成功**：逐格顯示結果（已完成／衝突／結果尚未確認／未獲允許），不得整體顯示成功。
 - **結果未確認**：以原 `operationId` 查收據；「重新送出同一操作」不會重複修改。
@@ -172,6 +191,8 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 ## 6. 從先前專案帶過來的已知限制與風險
 
 - **Emulator 不等於正式環境**：Emulator 的 Firestore 交易用鎖（約 2 秒逾時），正式環境是樂觀並行；衝突與競爭的行為要在正式專案另外驗證（Q-09 之後）。
+- **「確定未提交」的判定**（PR #4 第 2、3 輪）：只採用「從未有 callback 走到提交」或「伺服器驗證收據不存在」兩種證據，且同一操作沒有其他嘗試在進行中。依賴兩項：operationId 不離開分頁（若日後讓凍結操作跨分頁或持久化，必須重新設計），以及「已結束的提交 RPC 不會延遲套用」的假設（ARCHITECTURE §6.2）。M3 的生命週期規則見 §4.1 REV-013-R3 Gate。
+- **Emulator 交易競爭回 permission-denied**（M2 實測）：兩個分頁同時送出時，後送出的一方在 Emulator 得到 permission-denied（正式環境應為 aborted）。資料層以「再讀一次目標版本」判斷為衝突（ARCHITECTURE §6.2）；正式環境的行為須另外驗證（Q-09）。
 - **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後再讀同一文件仍被拒，新實例才正確。M2／M3 要處理，並在正式環境確認。
 - **Rules 無法檢查的部分**：同一班座號與**既有**名冊不重複（同一批內已檢查），由 M5 網頁端檢查；只影響主人自己的資料。
 - **名冊每批 4 人**（D-40）：30 人的班要分 8 次受控寫入；M5 須逐批處理「結果尚未確認」。
@@ -186,6 +207,24 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **Rules 是唯一防線**：沒有伺服器程式可以補救，Rules 測試的完整度直接決定安全性。
 
 ## 7. 測試結果
+
+### M2（`claude/m2-data-layer`，第 4 輪 REV-013-R4 修正後，2026-12-01，本機 Node 22＋Firestore Emulator；firebase 13.4.0／@firebase/firestore 4.20.0）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 158/158（含 REV-013-R3 mock 層 17 項、R4 7 項，模擬 SDK 4.20.0 TransactionRunner） |
+| 資料層整合測試 | `npm run test:data` | 已通過 47/47（含 R3-B 時序 2 項、R4 反例一 1 項）；連跑 3 次穩定 |
+| 第 4 輪反例（修正前） | Reviewed Head `60b5e24` | mock 5／7 重現（另 2 項是回歸防護）；Emulator 反例一 3／3 重現（回 forbidden，但操作已完成） |
+| R4 反例二（延遲套用） | — | 只有 mock 證據；**未執行** Emulator（無法注入延遲套用） |
+| 第 3 輪反例（修正前） | Reviewed Head `f35b2d6` | mock 8／17 成功重現；Emulator R3-B 3／3 重現（回 conflict，但操作已提交） |
+| A 情境（SDK 提交已套用但回應遺失） | — | 只有 mock 證據；**未執行** Emulator（無法注入網路層時序） |
+| 突變測試（手動腳本） | 第 1～4 輪 15、8、8、7 條 | 15/15、7/8、7/8、4/7（存活者的理由見各輪審查回覆）；只經人工檢視 |
+| Rules 測試 | `npm run test:rules` | 已通過 308/308（Rules 未修改） |
+| E2E | `npm run test:e2e` | 已通過 6/6（沒有介面變更） |
+| 建置、`check:bundle`、lint、安全檢查 | — | 已通過 |
+| 原始輸出 | `docs/reviews/PR4-test-output.txt` | 單元、資料層、Rules |
+| P4 畫面、E2E 注入（REV-021）、嘗試紀錄生命週期（REV-013-R3 Gate） | — | 未執行（M3） |
+| 正式環境的交易競爭行為 | — | 未執行（Q-09 之後） |
 
 ### M1（`claude/m1-rules`，獨立審查第 1 輪修正後，2026-11-30，本機 Node 22＋Firestore Emulator）
 
@@ -252,3 +291,14 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | 負責人 → Claude Code | 正式確認 D-38（白名單 `platformAdmin` 雙重標記）與第一次登入的收據例外；PR #2 送 ChatGPT 複驗 |
 | 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #2 最終增量複驗（Reviewed Head `d5b70d4`）：CONDITIONAL APPROVAL；REV-001～008 CLOSED（REV-002 限 M1 Rules 範圍）；要求 REV-009 文件一致性、REV-010～012 後續驗收 Gate |
 | 2026-12-01 | Claude Code | REV-009：SPEC §4.1、§5 第 3 項、ARCHITECTURE §4、§5.1、§9、`firestore.rules` 開頭註解、HANDOFF D-04／D-06 依 D-39 修正；REV-010～012：HANDOFF §4.1 後續驗收 Gate；只改文件與註解 |
+| 2026-12-01 | ChatGPT → 負責人 | PR #2 最終增量核對通過；負責人合併（`main` `40ff0bb`） |
+| 2026-12-01 | 負責人 → Claude Code | 開始 M2 |
+| 2026-12-01 | Claude Code | M2 資料存取層（`claude/m2-data-layer`，L3）：受控寫入、收據查詢、錯誤對應、測試注入點、凍結操作、名冊分批與多格課表的資料層；ARCHITECTURE A1.5 §6.2；等待獨立深度審查 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 獨立審查第 1 輪（Reviewed Head `84a5f9c`）：REQUEST CHANGES，REV-013～019＋後續 Gate REV-020、021 |
+| 2026-12-01 | Claude Code | REV-013～019 逐條修正（被拒後先查收據、確認讀取只用伺服器、不可變的計畫與狀態、執行鎖、階段式結果、bootstrap 查詢）；REV-020、021 列入 §4.1 Gate；ARCHITECTURE A1.6；等待複驗 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 2 輪複驗（Reviewed Head `66ddc9e`）：REV-014、017、019 CLOSED；REV-013-R2、015-R2、016-R2、018-R2 待修正 |
+| 2026-12-01 | Claude Code | 第 2 輪修正：被拒後以「唯一嘗試」判定確定未提交並一致讀取收據與版本、planSlotEdits 不可變與非普通物件契約、序列執行鎖、query 例外不視為不存在；ARCHITECTURE A1.7；等待複驗 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 3 輪針對性複驗（Reviewed Head `f35b2d6`）：只剩 REV-013-R3（SDK 內部重試、版本衝突提前結案、嘗試紀錄生命週期） |
+| 2026-12-01 | Claude Code | REV-013-R3 修正：核對 SDK 4.20.0 重試行為；callback 走到提交階段即不再以被拒推論未提交；版本衝突與已建立改由 SDK 提交驗證；退役規則；§4.1 新增 M3 Gate；ARCHITECTURE A1.8；等待最終複驗 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 4 輪（Reviewed Head `60b5e24`）：REV-013-R3 A／B／C PASS；只剩 REV-013-R4（驗證後其他嘗試完成、先前提交延遲套用） |
+| 2026-12-01 | Claude Code | REV-013-R4 修正：嘗試代數＋`mayHaveWritten`；收據不存在且版本仍允許時，有結果不明的提交就不結案；ARCHITECTURE A1.9；M3 Gate 補充未完成序列；等待最終複驗 |

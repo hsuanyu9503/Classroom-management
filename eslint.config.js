@@ -52,6 +52,28 @@ export default [
     rules: browserStorageGuards,
   },
   {
+    // REV-014：資料存取層作為檢查依據的讀取只用伺服器內容（getDocFromServer／getDocsFromServer）
+    files: ['web/src/data/**/*.js'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'firebase/firestore',
+              importNames: [
+                'getDoc', 'getDocs', 'getDocFromCache', 'getDocsFromCache', 'onSnapshot',
+                'persistentLocalCache', 'persistentMultipleTabManager', 'persistentSingleTabManager',
+                'enableIndexedDbPersistence', 'enableMultiTabIndexedDbPersistence',
+              ],
+              message: '資料存取層不得使用可能回傳快取的讀取或離線快取（REV-014、CLAUDE.md）；請用 getDocFromServer／getDocsFromServer。',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['*.js', '*.mjs', 'scripts/**/*.mjs', 'seed/**/*.{js,mjs}', 'test/**/*.{js,mjs}'],
     languageOptions: {
       ecmaVersion: 'latest',
