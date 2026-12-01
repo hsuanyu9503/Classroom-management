@@ -209,6 +209,17 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
+### M2 合併後測試維護：變異 M3 回歸測試（`claude/eager-maxwell-clgyky`，2026-12-01，本機 Node 22＋Firestore Emulator）
+
+PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`docs/reviews/PR4-review-4.md` 變異 M3 存活）的回歸測試。只新增測試，沒有改正式程式。
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 159/159（新增 `test/unit/review-pr4-r3.test.js`「REV-013-R4 M3」1 項） |
+| 資料層整合測試 | `npm run test:data` | 已通過 47/47 |
+| 變異 M3（移除防護） | 手動移除 `web/src/data/submit.js` 該行後執行該檔 | 新測試失敗 1 項（回 `forbidden`），其餘 24 項通過；還原後 25/25 通過 |
+| Emulator 重現 | — | 未執行（無法注入「提交回 unavailable、伺服器未套用」；只有 mock 證據） |
+
 ### M2（`claude/m2-data-layer`，第 4 輪 REV-013-R4 修正後，2026-12-01，本機 Node 22＋Firestore Emulator；firebase 13.4.0／@firebase/firestore 4.20.0）
 
 | 項目 | 命令 | 結果 |
@@ -304,3 +315,4 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 4 輪（Reviewed Head `60b5e24`）：REV-013-R3 A／B／C PASS；只剩 REV-013-R4（驗證後其他嘗試完成、先前提交延遲套用） |
 | 2026-12-01 | Claude Code | REV-013-R4 修正：嘗試代數＋`mayHaveWritten`；收據不存在且版本仍允許時，有結果不明的提交就不結案；ARCHITECTURE A1.9；M3 Gate 補充未完成序列；等待最終複驗 |
 | 2026-12-01 | 負責人 → Claude | PR #4 合併；D-43 登入保留方式（常用裝置勾選）；D-44 重複匯入以學號比對、無學號逐筆確認；建議 W1-A 後先做正式環境演練 |
+| 2026-12-01 | Claude Code | M2 合併後測試維護：新增變異 M3 回歸測試（前 4 次 callback 唯讀驗證失敗、第 5 次提交結果不明、SDK 不再重試，之後未傳 `afterUnknown` 重送被拒＝`UNKNOWN_FORBIDDEN`）；移除防護時回 `FORBIDDEN`；不改正式程式；L1 |
