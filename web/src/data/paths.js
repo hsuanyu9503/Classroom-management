@@ -9,6 +9,8 @@ export const enrollmentPath = (w, e) => `workspaces/${w}/enrollments/${e}`;
 export const schedulePath = (w) => `workspaces/${w}/settings/schedule`;
 export const slotPath = (w, termId, key) => `workspaces/${w}/timetables/${termId}/slots/${key}`;
 export const changePath = (w, date, period) => `workspaces/${w}/timetableChanges/${date}/periods/${period}`;
+export const termsPath = (w) => `workspaces/${w}/settings/terms`; // D-42
+export const calendarDayPath = (w, date) => `workspaces/${w}/calendarDays/${date}`; // D-42
 export const receiptPath = (w, op) => `workspaces/${w}/operationReceipts/${op}`;
 export const eventPath = (w, op) => `workspaces/${w}/events/${op}`;
 export const auditPath = (w, op) => `workspaces/${w}/auditLog/${op}`;

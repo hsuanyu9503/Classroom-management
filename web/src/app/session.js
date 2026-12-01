@@ -18,6 +18,7 @@
 //   - 換帳號（之後以其他帳號登入、或另一個分頁以其他帳號登入）：捨棄並退役。
 //   - 每個操作綁定所屬帳號（uid）與工作階段（epoch）；不屬於目前工作階段的操作一律不做 I/O（REV-027）。
 import { OperationPhase, createOperation } from '../data/operation.js';
+import { createSequence } from '../data/sequence.js';
 import { SubmitStatus } from '../data/errors.js';
 import { AccessKind, ReadError, ReadFailure } from '../data/account.js';
 
@@ -84,6 +85,18 @@ export function maskEmail(email) {
   return `${name.slice(0, 1)}•••@${domain}`;
 }
 
+/**
+ * 序列（多格課表、多筆日曆等）的整體狀態，與單一操作使用相同的狀態值（M4；HANDOFF §4.1 REV-012、REV-013-R3）：
+ * MISMATCH ＞ 尚未確認（有未確認、尚未送出或未處理的步驟＝未完成，需要處理）＞ 衝突／未獲允許 ＞ 已完成。
+ */
+export function sequenceStatus(snap) {
+  if (snap.steps.some((x) => x.status === SubmitStatus.MISMATCH)) return SubmitStatus.MISMATCH;
+  if (snap.unresolved > 0 || snap.pending > 0 || snap.notSent > 0) return SubmitStatus.UNKNOWN;
+  if (snap.steps.some((x) => x.status === SubmitStatus.FORBIDDEN)) return SubmitStatus.FORBIDDEN;
+  if (snap.failed > 0) return SubmitStatus.CONFLICT;
+  return SubmitStatus.COMPLETED;
+}
+
 const sessionClosed = () => Promise.reject(Object.assign(new Error('操作不屬於目前的登入工作階段'), { code: 'SESSION_CLOSED' }));
 
 /**
@@ -130,6 +143,7 @@ export function createSession({ platform, data, faults = null, options = {} }) {
   const cleanups = []; // 依序執行的安全收尾
   let draining = null;
   const opWatchers = new Map(); // op → unsubscribe
+  let seqN = 0;
 
   const emit = () => {
     for (const fn of [...listeners]) {
@@ -145,10 +159,11 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       if (s.quota) set({ quota: true });
       else emit();
       if (s.phase !== OperationPhase.READY) return;
+      const denied = entry.seq ? s.snapshot.steps.some((x) => DENIED.has(x.status)) : DENIED.has(s.status);
       if (entry.kind === 'bootstrap' && s.status === SubmitStatus.COMPLETED) {
         // 完成後重新讀取（SPEC §4.3：依重新讀取的實際結果顯示）
         void runCheck({ justActivated: true });
-      } else if (DENIED.has(s.status)) {
+      } else if (denied) {
         // 送出被拒：重新確認自己的帳號（SPEC §4.2 第 4 點）；操作與提交歷史保留
         void runCheck({ fromDenial: true });
       }
@@ -171,6 +186,63 @@ export function createSession({ platform, data, faults = null, options = {} }) {
     set({ operations: [...state.operations, entry] });
     watch(entry);
     return entry;
+  }
+
+  /**
+   * 序列：每一步的送出與查詢也綁定工作階段（REV-027）；以 adapter 提供與單一操作相同的 getState／subscribe，
+   * 隔離、收尾、保留、重新綁定與退役的規則因此一體適用（REV-013-R3：未完成的序列同帳號重新登入時保留並續傳，
+   * 換帳號或登出時捨棄）。
+   */
+  function newSequence(kind, label, steps, { stopOnFailure = false, freeze } = {}) {
+    seqN += 1;
+    const entry = { id: `seq-${seqN}`, kind, label, op: null, seq: null, uid: current.uid, epoch: current.epoch, closed: false, restored: false };
+    const subs = new Set();
+    let running = null;
+    const adapter = {
+      command: null,
+      getState() {
+        const snapshot = entry.seq.getState();
+        return {
+          phase: running ? OperationPhase.SENDING : OperationPhase.READY,
+          status: sequenceStatus(snapshot),
+          quota: snapshot.steps.some((x) => x.quota),
+          snapshot,
+        };
+      },
+      subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
+    };
+    const notify = () => {
+      for (const fn of [...subs]) { try { fn(adapter.getState()); } catch { /* 忽略 */ } }
+    };
+    const io = (fn) => (...args) => (bound(entry) ? fn(...args) : sessionClosed()).finally(notify);
+    entry.seq = createSequence(steps, {
+      stopOnFailure,
+      freeze,
+      submit: io((c, opts) => data.submitCommand(current.db, c, { ...opts, hooks: hooksFor('submit') })),
+      query: io((c) => data.queryReceipt(current.db, c, { hooks: hooksFor('query') })),
+    });
+    entry.op = adapter;
+    /** 執行或續傳（只在所屬的工作階段中；執行中再呼叫沿用同一個 promise） */
+    entry.run = (opts = {}) => {
+      if (running) return running;
+      if (!bound(entry)) return Promise.resolve(entry.seq.getState());
+      running = entry.seq.run(opts).finally(() => { running = null; notify(); });
+      notify();
+      return running;
+    };
+    set({ operations: [...state.operations, entry] });
+    watch(entry);
+    return entry;
+  }
+
+  /** 開始新的操作前：同時只能有一個未解決的操作或序列（SPEC §4.3 第 2 點）；已結束的結果先移除 */
+  function prepareSlot() {
+    if (state.operations.some((e) => isSending(e.op) || needsAttention(e.op))) return false;
+    const done = state.operations;
+    unwatch(done);
+    for (const e of done) e.closed = true;
+    set({ operations: [] });
+    return true;
   }
 
   async function settleAll(list) {
@@ -402,6 +474,7 @@ export function createSession({ platform, data, faults = null, options = {} }) {
   }
 
   const unsubscribeAuth = platform.onAuthStateChanged((u) => onAuth(u));
+  const commandsOf = (e) => (e.seq ? e.seq.getState().steps.map((x) => x.command) : e.op.command);
 
   /**
    * 隔離＋收尾＋Auth 登出（登出與重新登入共用）。
@@ -503,6 +576,30 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       return true;
     },
 
+    /**
+     * 頁面的受控寫入（M4）：凍結的命令以一個操作送出，結果顯示在 P4。
+     * @returns {{ entry?: object, blocked?: string }} blocked：有未解決的操作（SPEC §4.3 第 2 點）或不在可操作的狀態
+     */
+    startOperation(kind, label, cmd) {
+      if (!current || state.phase !== Phase.READY) return { blocked: 'not-ready' };
+      if (!prepareSlot()) return { blocked: 'pending' };
+      const entry = newOperation(kind, label, cmd);
+      entry.op.send();
+      return { entry };
+    },
+
+    /**
+     * 多步的受控寫入（多格課表、多筆日曆）：每一步各自凍結 operationId，逐步顯示結果（REV-012）。
+     * @param {{ key: string, command?: object, meta?: object }[]} steps
+     */
+    startSequence(kind, label, steps, options = {}) {
+      if (!current || state.phase !== Phase.READY) return { blocked: 'not-ready' };
+      if (!prepareSlot()) return { blocked: 'pending' };
+      const entry = newSequence(kind, label, steps, options);
+      entry.run();
+      return { entry };
+    },
+
     reportQuota: () => set({ quota: true }),
     clearQuota: () => { if (state.quota) set({ quota: false }); },
 
@@ -578,8 +675,8 @@ export function createSession({ platform, data, faults = null, options = {} }) {
     snapshot() {
       return JSON.parse(JSON.stringify({
         ...state,
-        operations: state.operations.map((e) => ({ id: e.id, kind: e.kind, label: e.label, uid: e.uid, command: e.op.command, state: e.op.getState() })),
-        held: held ? { uid: held.uid, email: held.email, operations: held.operations.map((e) => ({ id: e.id, command: e.op.command })) } : null,
+        operations: state.operations.map((e) => ({ id: e.id, kind: e.kind, label: e.label, uid: e.uid, command: commandsOf(e), state: e.op.getState() })),
+        held: held ? { uid: held.uid, email: held.email, operations: held.operations.map((e) => ({ id: e.id, command: commandsOf(e) })) } : null,
         current: current ? { epoch: current.epoch, uid: current.uid } : null,
         pendingCleanups: cleanups.length + (draining ? 1 : 0),
       }));

@@ -1,24 +1,34 @@
-// 畫面（M3）：A1 登入、A2 帳號列、A3 尚未開通、A4 第一次登入、E1 無法存取、E2 離線、E3 額度用完、P4 送出結果。
-// 班級清單與班級摘要只供帳號列切換與帳號隔離驗收（SPEC §5 第 13 項）；建班與名冊等功能在 M4、M5。
+// 畫面：A1 登入、A2 帳號列、A3 尚未開通、A4 第一次登入、E1 無法存取、E2 離線、E3 額度用完、P4 送出結果（M3）；
+// 登入後的頁面（M1 使用者名單、C1～C3、S1～S3）在 pages.js（M4）。
 import { Notice, Phase } from '../app/session.js';
 import { signInErrorMessage } from '../app/auth-messages.js';
-import { ReadError, ReadFailure, listClasses, readClass } from '../data/account.js';
+import { ReadFailure } from '../data/account.js';
+import { todayInTaipei } from '../data/calendar.js';
 import { QUOTA_MESSAGE } from './result-model.js';
 import { createResultCard } from './result-card.js';
+import { createSequenceCard } from './sequence-card.js';
+import { createPages } from './pages.js';
 import { h, replaceChildren } from './dom.js';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const ROLE = { homeroom_teacher: '導師班', subject_teacher: '科任班' };
 
-/** 路由：#/ 首頁、#/classes/{workspaceId}/{classId} 班級；其他一律首頁 */
+/**
+ * 路由：#/ 首頁（C1）、#/classes/new（C2）、#/classes/{w}/{c}（班級）、#/classes/{w}/{c}/settings（C3）、
+ * #/timetable[/{termId}]（S1）、#/changes[/{date}]（S2）、#/settings[/{YYYY-MM}]（S3）、#/admin/users（M1）；其他一律首頁
+ */
 export function parseRoute(hash) {
   const parts = (hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map((p) => {
     try { return decodeURIComponent(p); } catch { return '\u0000'; }
   });
-  if (parts[0] === 'classes' && parts.length === 3) {
+  if (parts[0] === 'classes' && parts.length === 2 && parts[1] === 'new') return { name: 'class-new' };
+  if (parts[0] === 'classes' && (parts.length === 3 || (parts.length === 4 && parts[3] === 'settings'))) {
     // 不合法的 ID 也走班級頁，顯示與「沒有權限」相同的無法存取（SPEC §5 第 12 項）
-    return { name: 'class', workspaceId: parts[1], classId: parts[2], valid: ID.test(parts[1]) && ID.test(parts[2]) };
+    return { name: parts.length === 4 ? 'class-settings' : 'class', workspaceId: parts[1], classId: parts[2], valid: ID.test(parts[1]) && ID.test(parts[2]) };
   }
+  if (parts[0] === 'timetable' && parts.length <= 2) return parts[1] ? { name: 'timetable', termId: parts[1] } : { name: 'timetable' };
+  if (parts[0] === 'changes' && parts.length <= 2) return parts[1] ? { name: 'changes', date: parts[1] } : { name: 'changes' };
+  if (parts[0] === 'settings' && parts.length <= 2) return parts[1] ? { name: 'settings', month: parts[1] } : { name: 'settings' };
+  if (parts[0] === 'admin' && parts[1] === 'users' && parts.length === 2) return { name: 'users' };
   return { name: 'home' };
 }
 
@@ -34,7 +44,7 @@ export function hadPendingBeforeReload(win = window) {
  * @param {{ session: ReturnType<import('../app/session.js').createSession>, win?: Window, afterReload?: boolean }} o
  *   afterReload：重新整理前有未確認或進行中的操作（SPEC §4.3 第 5 點：說明先前的結果無法自動確認）
  */
-export function mountApp({ session, win = window, afterReload = false }) {
+export function mountApp({ session, win = window, afterReload = false, today = () => todayInTaipei() }) {
   const doc = win.document;
   const main = doc.getElementById('main');
   const accountSlot = doc.getElementById('account-slot');
@@ -45,8 +55,6 @@ export function mountApp({ session, win = window, afterReload = false }) {
     offline: !win.navigator.onLine,
     recovered: false,
     epoch: null,
-    classes: { status: 'idle', items: [], failure: null },
-    classView: { key: null, status: 'idle', data: null, failure: null },
     rememberDevice: false, // D-43：每個新的登入工作階段都預設不勾（REV-025）
     lastPhase: null,
     afterReload, // 重新整理後的說明（關閉後不再顯示）
@@ -56,67 +64,9 @@ export function mountApp({ session, win = window, afterReload = false }) {
   let screenKey = null;
   let logoutDialog = null; // { close: () => void }
 
-  // ───────────── 讀取（只屬於目前的工作階段） ─────────────
-  function resetData() {
-    ui.classes = { status: 'idle', items: [], failure: null };
-    ui.classView = { key: null, status: 'idle', data: null, failure: null };
-  }
-
-  function handleReadFailure(err) {
-    const e = err instanceof ReadError ? err : new ReadError(err);
-    if (e.failure === ReadFailure.QUOTA) session.reportQuota();
-    if (e.failure === ReadFailure.DENIED) session.permissionChanged();
-    return e.failure;
-  }
-
-  async function loadClasses() {
-    const { db, epoch, hooks } = session.context();
-    const st = session.getState();
-    if (!db || !st.workspaceId) return;
-    ui.classes = { status: 'loading', items: [], failure: null };
-    render();
-    try {
-      const items = await listClasses(db, st.workspaceId, { hooks });
-      if (!session.isCurrent(epoch)) return;
-      ui.classes = { status: 'ok', items, failure: null };
-      session.clearQuota();
-    } catch (err) {
-      if (!session.isCurrent(epoch)) return;
-      ui.classes = { status: 'error', items: [], failure: handleReadFailure(err) };
-    }
-    render();
-  }
-
-  async function loadClassView() {
-    const r = ui.route;
-    const key = `${r.workspaceId}/${r.classId}`;
-    const { db, epoch, hooks } = session.context();
-    if (!db) return;
-    if (!r.valid) {
-      ui.classView = { key, status: 'ok', data: { kind: 'inaccessible' }, failure: null };
-      return render();
-    }
-    ui.classView = { key, status: 'loading', data: null, failure: null };
-    render();
-    try {
-      // 自己空間的班級被拒：畫面仍是相同的「無法存取」，另外獨立確認自己的帳號（REV-026）
-      const own = r.workspaceId === session.getState().workspaceId;
-      const data = await readClass(db, r.workspaceId, r.classId, { hooks, onDenied: own ? () => session.permissionChanged() : null });
-      if (!session.isCurrent(epoch)) return;
-      ui.classView = { key, status: 'ok', data, failure: null };
-    } catch (err) {
-      if (!session.isCurrent(epoch)) return;
-      ui.classView = { key, status: 'error', data: null, failure: handleReadFailure(err) };
-    }
-    render();
-  }
-
-  function ensureData() {
-    const st = session.getState();
-    if (st.phase !== Phase.READY) return;
-    if (ui.classes.status === 'idle') loadClasses();
-    if (ui.route.name === 'class' && ui.classView.key !== `${ui.route.workspaceId}/${ui.route.classId}`) loadClassView();
-  }
+  // ───────────── 讀取（只屬於目前的工作階段；pages.js 的快取） ─────────────
+  let pages = null;
+  function resetData() { pages?.reset(); }
 
   function rereadAll() {
     ui.recovered = false;
@@ -124,7 +74,6 @@ export function mountApp({ session, win = window, afterReload = false }) {
     if (st.phase === Phase.CHECK_FAILED) { session.retryCheck(); return; }
     resetData();
     render();
-    ensureData();
   }
 
   // 建立個人空間完成後重新讀取帳號資料（SPEC §4.3：依重新讀取的實際結果顯示）
@@ -141,10 +90,40 @@ export function mountApp({ session, win = window, afterReload = false }) {
     if (id === 'query') entry.op.query();
     else if (id === 'resend') entry.op.send();
     else if (id === 'reauth') session.reauth();
-    else if (id === 'reread') session.retryCheck();
+    else if (id === 'reread') { if (entry.kind === 'bootstrap') session.retryCheck(); else rereadAll(); }
+    else if (id === 'resume') entry.run();
+    else if (id === 'resend-unconfirmed') entry.run({ resendUnconfirmed: true });
     else if (id === 'close') {
       if (session.dismissOperation(entry.id)) { cards.get(entry.id)?.destroy(); cards.delete(entry.id); render(); main.focus(); }
     }
+  }
+
+  /** 確認對話框（Escape／返回＝取消，焦點回到原按鈕；帳號改變時自動取消） */
+  function confirmDialog(title, text, okLabel, { danger = true, cancelLabel = '返回' } = {}) {
+    return new Promise((resolve) => {
+      const opener = doc.activeElement;
+      let settled = false;
+      const done = (v) => {
+        if (settled) return;
+        settled = true;
+        if (dlg.open) dlg.close();
+        dlg.remove();
+        logoutDialog = null;
+        if (opener?.isConnected) opener.focus();
+        resolve(v);
+      };
+      const dlg = h('dialog', { className: 'dialog', 'aria-labelledby': 'confirm-title', 'aria-describedby': 'confirm-desc' },
+        h('h2', { id: 'confirm-title' }, title),
+        h('p', { id: 'confirm-desc' }, text),
+        h('div', { className: 'actions' },
+          h('button', { type: 'button', className: 'btn', onClick: () => done(false) }, cancelLabel),
+          h('button', { type: 'button', className: danger ? 'btn btn-danger' : 'btn btn-primary', onClick: () => done(true) }, okLabel)));
+      dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(false); });
+      doc.body.append(dlg);
+      logoutDialog = { close: () => done(false) };
+      dlg.showModal();
+      dlg.querySelector('button').focus();
+    });
   }
 
   function confirmLogout(n) {
@@ -181,14 +160,15 @@ export function mountApp({ session, win = window, afterReload = false }) {
     if (!st.user) { replaceChildren(accountSlot); return; }
     const name = st.principal?.displayName ?? st.user.displayName ?? st.user.email;
     let switcher = null;
-    if (st.phase === Phase.READY && ui.classes.status === 'ok' && ui.classes.items.length) {
-      const current = ui.route.name === 'class' && ui.route.workspaceId === st.workspaceId ? ui.route.classId : '';
+    const classList = st.phase === Phase.READY ? pages?.classList() : null;
+    if (classList?.length) {
+      const current = (ui.route.name === 'class' || ui.route.name === 'class-settings') && ui.route.workspaceId === st.workspaceId ? ui.route.classId : '';
       switcher = h('label', { className: 'class-switch' }, '目前班級',
         h('select', {
           onChange: (e) => { win.location.hash = e.target.value ? classHref(st.workspaceId, e.target.value) : '#/'; },
         },
         h('option', { value: '', selected: !current }, '（我的班級）'),
-        ...ui.classes.items.map((c) => h('option', { value: c.classId, selected: c.classId === current }, `${c.name}（${c.termId}）`))));
+        ...classList.map((c) => h('option', { value: c.classId, selected: c.classId === current }, `${c.name}（${c.termId}）`))));
     }
     const loggingOut = st.loggingOut;
     replaceChildren(accountSlot,
@@ -339,7 +319,7 @@ export function mountApp({ session, win = window, afterReload = false }) {
       let card = cards.get(e.id);
       if (!card || card.entry !== e) {
         card?.destroy();
-        card = createResultCard(e, {
+        card = e.seq ? createSequenceCard(e, { offline: () => ui.offline, onAction: onResultAction }) : createResultCard(e, {
           offline: () => ui.offline,
           reread: () => (e.kind === 'bootstrap' ? bootstrapReread() : null),
           onAction: onResultAction,
@@ -378,14 +358,6 @@ export function mountApp({ session, win = window, afterReload = false }) {
       operationsArea(st));
   }
 
-  function classCard(w, c) {
-    return h('li', {},
-      h('a', { className: 'class-card', href: classHref(w, c.classId) },
-        h('span', { className: 'class-name' }, c.name),
-        h('span', { className: 'class-meta' }, `${c.termId}｜${ROLE[c.teachingRole] ?? c.teachingRole}${c.subject ? `｜${c.subject}` : ''}`),
-        c.status === 'archived' ? h('span', { className: 'tag' }, '已封存') : null));
-  }
-
   function failureText(f) {
     if (f === ReadFailure.QUOTA) return QUOTA_MESSAGE;
     if (f === ReadFailure.OFFLINE) return '目前無法讀取（可能離線）。恢復連線後請按「重新讀取」。';
@@ -393,50 +365,11 @@ export function mountApp({ session, win = window, afterReload = false }) {
     return '讀取失敗，請按「重新讀取」再試一次。';
   }
 
-  function viewHome(st) {
-    const c = ui.classes;
-    let body;
-    if (c.status === 'loading' || c.status === 'idle') body = h('p', { role: 'status' }, '班級載入中…');
-    else if (c.status === 'error') {
-      body = h('div', { className: 'notice notice-denied', role: 'alert' }, failureText(c.failure),
-        h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn', disabled: ui.offline, onClick: rereadAll }, '重新讀取')));
-    } else if (!c.items.length) body = h('p', { className: 'empty', 'data-testid': 'no-classes' }, '目前沒有班級。');
-    else body = h('ul', { className: 'class-list', 'data-testid': 'class-list' }, ...c.items.map((x) => classCard(st.workspaceId, x)));
-    return h('section', { className: 'panel' },
-      heading('我的班級'),
-      st.justActivated ? h('div', { className: 'notice notice-done', role: 'status', 'data-testid': 'activated' }, '已開通，現在可以建立班級。') : null,
-      operationsArea(st),
-      body,
-      h('p', { className: 'hint' }, '建立班級、名冊、課表等功能尚未提供（下一階段）。'));
-  }
-
   function viewInaccessible() {
     return h('section', { className: 'panel', 'data-testid': 'inaccessible' },
       heading('無法存取'),
       h('p', {}, '這個頁面不存在，或你沒有權限查看。'),
       h('p', {}, h('a', { href: '#/' }, '回到我的班級')));
-  }
-
-  function viewClass(st) {
-    const v = ui.classView;
-    if (v.status === 'loading' || v.status === 'idle') return h('section', { className: 'panel' }, heading('班級'), h('p', { role: 'status' }, '班級載入中…'));
-    if (v.status === 'error') {
-      return h('section', { className: 'panel' }, heading('班級'),
-        h('div', { className: 'notice notice-denied', role: 'alert' }, failureText(v.failure),
-          h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn', disabled: ui.offline, onClick: rereadAll }, '重新讀取'))));
-    }
-    if (v.data.kind !== 'class') return viewInaccessible();
-    const c = v.data.class;
-    return h('section', { className: 'panel', 'data-testid': 'class-view' },
-      heading(c.name),
-      operationsArea(st),
-      h('dl', { className: 'facts' },
-        h('dt', {}, '學期'), h('dd', {}, c.termId),
-        h('dt', {}, '我的角色'), h('dd', {}, ROLE[c.teachingRole] ?? c.teachingRole),
-        c.subject ? [h('dt', {}, '科目'), h('dd', {}, c.subject)] : null,
-        h('dt', {}, '狀態'), h('dd', {}, c.status === 'archived' ? '已封存' : '使用中')),
-      h('p', {}, h('a', { href: '#/' }, '回到我的班級')),
-      h('p', { className: 'hint' }, '名冊、課表等功能尚未提供（下一階段）。'));
   }
 
   const opsKey = (st) => st.operations.map((e) => e.id).join(',');
@@ -458,21 +391,52 @@ export function mountApp({ session, win = window, afterReload = false }) {
         return { key: `bootstrap:${opsKey(st)}:${b.waiting}:${b.blocked}:${ui.offline}`, node: () => viewBootstrap(st) };
       }
       case Phase.READY: {
-        const ops = st.operations.map((e) => e.id).join(',');
-        if (ui.route.name === 'class') {
-          const v = ui.classView;
-          return { key: `class:${v.key}:${v.status}:${v.failure}:${v.data?.kind}:${ops}:${ui.offline}`, node: () => viewClass(st) };
-        }
-        const c = ui.classes;
-        return { key: `home:${c.status}:${c.failure}:${c.items.length}:${st.justActivated}:${ops}:${ui.offline}`, node: () => viewHome(st) };
+        const v = pages.view(st, ui.route);
+        return { key: `${v.key}:${st.justActivated}`, node: v.node };
       }
       default: return { key: st.phase, node: () => h('p', {}, '') };
     }
   }
 
+  // ───────────── 重建畫面時沿用表單內容 ─────────────
+  const CONTROLS = 'form[data-testid] input, form[data-testid] select, form[data-testid] textarea';
+  function controlId(el) {
+    const form = el?.closest?.('form[data-testid]');
+    if (!form || !el.matches('input, select, textarea')) return null;
+    const tag = el.dataset.slot ?? el.dataset.subject ?? '';
+    const which = el.dataset.slot !== undefined ? 'slot' : el.dataset.subject !== undefined ? 'subject' : '';
+    const opt = el.type === 'radio' || el.type === 'checkbox' ? el.value : '';
+    return `${form.dataset.testid}|${el.name}|${which}:${tag}|${opt}`;
+  }
+  const isCheck = (el) => el.type === 'radio' || el.type === 'checkbox';
+  const edited = (el) => (isCheck(el) ? el.checked !== el.defaultChecked
+    : el.tagName === 'SELECT' ? [...el.options].some((o) => o.selected !== o.defaultSelected)
+      : el.value !== el.defaultValue);
+  function typedValues(root) {
+    const m = new Map();
+    for (const el of root.querySelectorAll(CONTROLS)) {
+      const id = controlId(el);
+      if (id && edited(el)) m.set(id, isCheck(el) ? el.checked : el.value);
+    }
+    return m;
+  }
+  function restoreValues(root, typed, focusedId) {
+    for (const el of root.querySelectorAll(CONTROLS)) {
+      const id = controlId(el);
+      if (!id) continue;
+      if (typed.has(id)) {
+        if (isCheck(el)) el.checked = typed.get(id); else el.value = typed.get(id);
+      }
+      if (id === focusedId) el.focus({ preventScroll: true });
+    }
+  }
+
   function render() {
     const st = session.getState();
+    // 送出結束或工作階段改變後的重建不沿用表單內容：畫面一律依重新讀取的實際結果（SPEC §4.3）
+    let keepTyped = true;
     if (ui.epoch !== session.context().epoch) {
+      keepTyped = false;
       // 工作階段改變（隔離或開始）：畫面資料全部清空（SPEC §4.2 第 5 點）
       const ended = ui.epoch !== null && !st.user;
       ui.epoch = session.context().epoch;
@@ -488,6 +452,14 @@ export function mountApp({ session, win = window, afterReload = false }) {
       if (logoutDialog) logoutDialog.close(); // 帳號改變：確認視窗的結果不再生效（REV-022）
     }
     if (st.phase !== Phase.READY) resetData(); // 不再有權限的班級資料不保留（REV-026）
+    // 受控寫入結束（送出或查詢回來）：頁面資料重新讀取（SPEC §4.3：依重新讀取的實際結果顯示）
+    let finished = false;
+    for (const e of st.operations) {
+      const phase = e.op.getState().phase;
+      if (ui.opPhase.get(e.id) && ui.opPhase.get(e.id) !== 'ready' && phase === 'ready' && e.kind !== 'bootstrap') finished = true;
+      ui.opPhase.set(e.id, phase);
+    }
+    if (finished && st.phase === Phase.READY) { resetData(); keepTyped = false; }
     // D-43：回到登入頁（登出、被動結束、換帳號）時「常用裝置」一律重設為不勾（REV-025）
     const signInPhase = st.phase === Phase.SIGNED_OUT || st.phase === Phase.SIGNING_IN;
     if (signInPhase && ui.lastPhase !== null && ui.lastPhase !== Phase.SIGNED_OUT && ui.lastPhase !== Phase.SIGNING_IN) ui.rememberDevice = false;
@@ -503,23 +475,31 @@ export function mountApp({ session, win = window, afterReload = false }) {
     const v = mainView(st);
     if (v.key !== screenKey) {
       const hadFocusInMain = main.contains(doc.activeElement) && doc.activeElement !== main;
+      const focusedCard = [...cards.values()].find((c) => c.el.contains(doc.activeElement));
+      const samePage = screenKey && screenKey.split(':').slice(0, 3).join(':') === v.key.split(':').slice(0, 3).join(':');
       const firstScreen = screenKey === null || screenKey === 'starting';
       screenKey = v.key;
+      const typed = samePage && keepTyped ? typedValues(main) : null;
+      const focusedId = samePage ? controlId(doc.activeElement) : null;
       replaceChildren(main, v.node());
-      // 換頁時焦點移到頁面標題（鍵盤與螢幕報讀）；首次載入不搶焦點
-      const title = main.querySelector('.page-title');
-      if (title && !firstScreen && (hadFocusInMain || doc.activeElement === doc.body || doc.activeElement === main)) title.focus();
+      // 同一頁因資料讀完而重建：老師已經填、還沒送出的內容沿用到新的表單（只在畫面上，不寫入任何儲存空間）
+      if (typed?.size) restoreValues(main, typed, focusedId);
+      if (focusedCard?.el.isConnected) {
+        focusedCard.el.focus({ preventScroll: true }); // 結果區的焦點保留（DESIGN §4）
+      } else if (!samePage) {
+        // 換頁時焦點移到頁面標題（鍵盤與螢幕報讀）；首次載入、同一頁重新讀取資料時不搶焦點
+        const title = main.querySelector('.page-title');
+        if (title && !firstScreen && (hadFocusInMain || doc.activeElement === doc.body || doc.activeElement === main)) title.focus();
+      }
     }
     // 結果元件一律依最新狀態更新（例如離線時停用送出；畫面重建時沿用的元件也要更新）
     for (const card of cards.values()) card.render();
-    ensureData();
   }
 
   // ───────────── 事件 ─────────────
   session.subscribe(() => render());
   win.addEventListener('hashchange', () => {
     ui.route = parseRoute(win.location.hash);
-    if (ui.route.name !== 'class') ui.classView = { key: null, status: 'idle', data: null, failure: null };
     render();
   });
   win.addEventListener('offline', () => { ui.offline = true; ui.recovered = false; session.setOnline(false); render(); });
@@ -528,6 +508,11 @@ export function mountApp({ session, win = window, afterReload = false }) {
     if (session.hasPendingWork()) { e.preventDefault(); e.returnValue = ''; }
   });
 
+  ui.opPhase = new Map();
+  pages = createPages({
+    session, win, ui, today,
+    shell: { heading, operationsArea, failureText, viewInaccessible, render: () => render(), confirm: confirmDialog },
+  });
   render();
   return { render, ui };
 }

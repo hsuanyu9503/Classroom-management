@@ -7,7 +7,7 @@
 // 不依賴 Firebase SDK：時間戳記以 TS 佔位符表示。
 import { DataError, DataErrorCode } from './errors.js';
 import { TS, immutableCopy } from './values.js';
-import { allowlistPath, classPath, enrollmentPath, principalPath, rosterPath, schedulePath, slotPath, changePath, studentPath } from './paths.js';
+import { allowlistPath, calendarDayPath, classPath, enrollmentPath, principalPath, rosterPath, schedulePath, slotPath, changePath, studentPath, termsPath } from './paths.js';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -177,6 +177,27 @@ export function timetableChangeSet({ actor, workspaceId: w, date, period, action
   });
 }
 
+/**
+ * 學期起訖（D-42）：settings/terms 的一個 termId。status 'removed' 時 startDate、endDateExclusive、label 為 null。
+ * expectedVersion 是 settings/terms 整份的版本（學期之間的重疊由網頁端以最新內容檢查）。
+ */
+export function termSet({ actor, workspaceId: w, termId, startDate = null, endDateExclusive = null, label = null, status = 'active', expectedVersion, operationId }) {
+  return command({
+    operationId, actor, commandType: 'term.set', targetType: 'terms', targetId: 'settings/terms',
+    targetPath: termsPath(w), workspaceId: w, expectedVersion,
+    intent: { termId, startDate, endDateExclusive, label, status },
+  });
+}
+
+/** 上課日曆的例外日（D-42）。type：holiday／no-school／makeup（makeupWeekday 1–7）／event；status 'removed' 表示撤回 */
+export function calendarDaySet({ actor, workspaceId: w, date, type = null, makeupWeekday = null, label = null, status = 'active', expectedVersion, operationId }) {
+  return command({
+    operationId, actor, commandType: 'calendarDay.set', targetType: 'calendarDay', targetId: `calendarDays/${date}`,
+    targetPath: calendarDayPath(w, date), workspaceId: w, expectedVersion,
+    intent: { date, type, makeupWeekday, label, status },
+  });
+}
+
 // ───────────── 套用（交易中執行） ─────────────
 
 const stamp = (cmd) => ({ lastOperationId: cmd.operationId, updatedAt: TS, updatedBy: cmd.principalId });
@@ -260,6 +281,15 @@ export function apply(cmd, { before, reads }) {
       return { target: { ...(before ?? {}), periodsByWeekday: i.periodsByWeekday, reviewTime: i.reviewTime }, extra: [] };
     case 'timetableSlot.set':
       return { target: { ...(before ?? {}), termId: i.termId, slotKey: i.slotKey, classId: i.classId, subject: i.subject, status: i.status }, extra: [] };
+    case 'term.set': {
+      const { termId, ...entry } = i;
+      return { target: { ...(before ?? {}), terms: { ...(before?.terms ?? {}), [termId]: entry } }, extra: [] };
+    }
+    case 'calendarDay.set':
+      return {
+        target: { ...(before ?? {}), date: i.date, type: i.type, makeupWeekday: i.makeupWeekday, label: i.label, status: i.status },
+        extra: [],
+      };
     case 'timetableChange.set':
       return {
         target: { ...(before ?? {}), date: i.date, period: i.period, action: i.action, classId: i.classId, subject: i.subject, note: i.note, status: i.status },

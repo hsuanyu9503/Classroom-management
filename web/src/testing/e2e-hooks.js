@@ -14,13 +14,14 @@
 //   ioCount()                  資料層送出與查詢的次數（submit／query 的注入點被取用的次數）
 //   uiSnapshot()               畫面的快取（班級清單、班級摘要；REV-031 第 9 點）
 //   signInAs(account, remember) 不經畫面直接登入（模擬「另一個分頁登入了其他帳號」）
+//   setToday(date)             「今天」改為指定日期（M4：今天的課；正式建置沒有這個入口）
 //
 // 登入：Auth Emulator 的彈出視窗需要載入 apis.google.com 的程式，E2E 不依賴外部網站，
 // 因此測試建置以模擬的 Google 憑證（signInWithCredential）取代 signInWithPopup；
 // 登入保留方式（D-43）與正式程式相同，先呼叫同一個 applyPersistence。
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, setDoc } from 'firebase/firestore';
-import { FAULT_INJECTION_MARKER, holdQuery, holdSubmit, loseResponse, queryUnavailable, quotaExhausted, readFault } from '../data/testing/faults.js';
+import { FAULT_INJECTION_MARKER, holdQuery, holdRead, holdSubmit, loseResponse, queryUnavailable, quotaExhausted, readFault } from '../data/testing/faults.js';
 import { FirebaseConfigError, isDemoProject } from '../firebase/config.js';
 
 const gate = () => { let release; const p = new Promise((r) => { release = r; }); return { p, release }; };
@@ -42,6 +43,7 @@ export function installTestHooks(config) {
   let terminateGate = null;
   let kept = [];
   let fbRef = null;
+  let todayOverride = null;
   const io = { submit: 0, query: 0 };
 
   const merge = (list) => {
@@ -65,14 +67,14 @@ export function installTestHooks(config) {
       else if (fault === 'quota') f = kind === 'submit' ? quotaExhausted(options) : readFault('resource-exhausted', options);
       else if (fault === 'unavailable') f = kind === 'query' ? queryUnavailable(options) : readFault('unavailable', options);
       else if (fault === 'denied') f = readFault('permission-denied', options);
-      else if (fault === 'hold') f = kind === 'query' ? holdQuery() : holdSubmit();
+      else if (fault === 'hold') f = kind === 'query' ? holdQuery() : kind === 'read' ? holdRead(options) : holdSubmit();
       else throw new Error(`未知的注入：${fault}`);
       armed[kind].push(f);
       return typeof f.release === 'function' ? { release: () => f.release() } : {};
     },
     // e2e 透過 page.evaluate 呼叫 release：保存最後一個 hold
     releaseAll() {
-      for (const f of [...armed.submit, ...armed.query]) if (typeof f.release === 'function') f.release();
+      for (const f of [...armed.submit, ...armed.query, ...armed.read]) if (typeof f.release === 'function') f.release();
     },
     useGoogleAccount(account) { nextAccount = account; },
     failNextSignIn(code) { nextSignInError = code; },
@@ -91,7 +93,8 @@ export function installTestHooks(config) {
       const { sub, email, name } = account;
       await signInWithCredential(fbRef.auth, GoogleAuthProvider.credential(JSON.stringify({ sub, email, email_verified: true, name })));
     },
-    uiSnapshot: () => (ui ? JSON.parse(JSON.stringify({ classes: ui.classes, classView: ui.classView, route: ui.route, rememberDevice: ui.rememberDevice })) : null),
+    uiSnapshot: () => (ui ? JSON.parse(JSON.stringify({ cache: Object.fromEntries(ui.cache ?? []), route: ui.route, rememberDevice: ui.rememberDevice })) : null),
+    setToday(date) { todayOverride = date; },
     disarm() { for (const k of Object.keys(armed)) armed[k] = []; },
     snapshot: () => session?.snapshot() ?? null,
     async probe() {
@@ -157,6 +160,8 @@ export function installTestHooks(config) {
       return fb.terminateDb(db);
     },
     attachUi(u) { ui = u; },
+    /** 測試建置的「今天」：有指定時用指定日期，否則交給正式的計算 */
+    today: (fallback) => todayOverride ?? fallback(),
     async signIn(fb, { rememberDevice }) {
       fbRef = fb;
       await fb.applyPersistence(rememberDevice);

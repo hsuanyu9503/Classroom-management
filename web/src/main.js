@@ -6,6 +6,7 @@ import { checkAccess } from './data/account.js';
 import { bootstrapCommand } from './app/bootstrap-command.js';
 import { queryReceipt, resetAttemptRegistry, submitCommand } from './data/submit.js';
 import { hadPendingBeforeReload, mountApp } from './ui/app.js';
+import { todayInTaipei } from './data/calendar.js';
 
 /* global __APP_VERSION__ */
 
@@ -45,7 +46,8 @@ async function start() {
       options: { online: navigator.onLine, afterReload },
     });
     faults?.attach(session, fb);
-    const view = mountApp({ session, afterReload });
+    const today = faults ? () => faults.today(todayInTaipei) : () => todayInTaipei();
+    const view = mountApp({ session, afterReload, today });
     faults?.attachUi(view.ui);
   } catch (error) {
     const reason = error instanceof FirebaseConfigError ? error.message : '未預期的錯誤';

@@ -345,6 +345,15 @@ service cloud.firestore {
         : t == 'timetableSlot.set' ? (intentKeys(['termId', 'slotKey', 'classId', 'subject', 'status'])
                                       && spaceTarget('timetableSlot', 'timetables/' + i.termId + '/slots/' + i.slotKey)
                                       && tgt.classId == i.classId && tgt.subject == i.subject && tgt.status == i.status)
+        // 上課日曆（D-42）：intent 必須等於實際寫入的內容
+        : t == 'term.set' ? (spaceTarget('terms', 'settings/terms')
+                             && intentKeys(['termId', 'startDate', 'endDateExclusive', 'label', 'status'])
+                             && tgt.terms[i.termId] == {'startDate': i.startDate, 'endDateExclusive': i.endDateExclusive,
+                                                       'label': i.label, 'status': i.status})
+        : t == 'calendarDay.set' ? (intentKeys(['date', 'type', 'makeupWeekday', 'label', 'status'])
+                                    && spaceTarget('calendarDay', 'calendarDays/' + i.date)
+                                    && tgt.type == i.type && tgt.makeupWeekday == i.makeupWeekday
+                                    && tgt.label == i.label && tgt.status == i.status)
         : t == 'timetableChange.set' ? (intentKeys(['date', 'period', 'action', 'classId', 'subject', 'note', 'status'])
                                         && spaceTarget('timetableChange', 'timetableChanges/' + i.date + '/periods/' + string(i.period))
                                         && tgt.action == i.action && tgt.classId == i.classId && tgt.subject == i.subject
@@ -477,6 +486,37 @@ service cloud.firestore {
     // 每份文件只有一格或一節，Rules 可完整檢查；同一格／同一節只有一份（文件 ID）。
     // classId 必須是自己空間中未封存的班（classActive 以寫入後狀態判斷）。
     // 「移除」以 status == 'removed' 表示（不刪除），此時 classId、subject（調課另含 action）為 null。
+    // ───────────────────────── 上課日曆（D-42） ─────────────────────────
+    // 只用 && 與 ||（不用三元運算子），避開 Emulator 的三元運算子缺陷（PR #8）。
+
+    // YYYY-MM-DD → timestamp（validDate 已檢查格式；2 月 29 日在非閏年會運算錯誤＝拒絕）
+    function dayTs(s) {
+      let p = s.split('-');
+      return timestamp.date(int(p[0]), int(p[1]), int(p[2]));
+    }
+    // 一個學期：active＝起訖合法、開始 < 結束、長度 ≤ 200 天、名稱 1–30 字；removed＝其他欄位為 null
+    function termEntryOk(e) {
+      return e is map
+        && mapExactKeys(e, ['startDate', 'endDateExclusive', 'label', 'status'])
+        && ((e.status == 'active'
+              && validDate(e.startDate) && validDate(e.endDateExclusive)
+              && e.startDate < e.endDateExclusive
+              && (dayTs(e.endDateExclusive) - dayTs(e.startDate)).seconds() <= 200 * 86400
+              && nonBlank(e.label, 30))
+          || (e.status == 'removed' && e.startDate == null && e.endDateExclusive == null && e.label == null));
+    }
+    // 例外日：holiday／no-school／event 的 makeupWeekday 為 null；makeup 為 1–7；removed＝其他欄位為 null
+    function calendarDayOk(date) {
+      return validDate(date)
+        && d().date == date
+        && ((d().status == 'active'
+              && d().type in ['holiday', 'no-school', 'makeup', 'event']
+              && ((d().type == 'makeup' && d().makeupWeekday is int && d().makeupWeekday >= 1 && d().makeupWeekday <= 7)
+                  || (d().type != 'makeup' && d().makeupWeekday == null))
+              && nonBlank(d().label, 30))
+          || (d().status == 'removed' && d().type == null && d().makeupWeekday == null && d().label == null));
+    }
+
     function lessonOk(w, status, classId, subject) {
       return status == 'active'
         ? (validId(classId) && nonBlank(subject, 30) && classActive(w, classId))
@@ -549,8 +589,33 @@ service cloud.firestore {
       // ───────────── 節次與批改時間（settings/schedule） ─────────────
 
       match /settings/{docId} {
-        allow get: if docId == 'schedule' && owner(w);
+        allow get: if docId in ['schedule', 'terms'] && owner(w);
         allow list: if false;
+
+        // 學期起訖（D-42）：每次只變動一個 termId（收據 intent 的 termId），並驗證該項
+        allow create: if docId == 'terms'
+          && owner(w)
+          && exactKeys(['terms', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && d().terms is map
+          && validTermId(opIn(w).intent.termId)
+          && d().terms.keys().hasOnly([opIn(w).intent.termId])
+          && termEntryOk(d().terms[opIn(w).intent.termId])
+          && created()
+          && stamped()
+          && opOk(opIn(w), 'term.set', 'terms', 'settings/terms')
+          && opCreates(opIn(w));
+
+        allow update: if docId == 'terms'
+          && owner(w)
+          && onlyChanged(['terms', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && d().terms is map
+          && validTermId(opIn(w).intent.termId)
+          && d().terms.diff(resource.data.terms).affectedKeys().hasOnly([opIn(w).intent.termId])
+          && termEntryOk(d().terms[opIn(w).intent.termId])
+          && versionNext()
+          && stamped()
+          && opOk(opIn(w), 'term.set', 'terms', 'settings/terms')
+          && opUpdates(opIn(w));
 
         allow create: if docId == 'schedule'
           && owner(w)
@@ -576,8 +641,8 @@ service cloud.firestore {
 
         match /revisions/{n} {
           allow read: if false;
-          allow create: if signedIn() && docId == 'schedule'
-            && revisionOk(w, 'settings/schedule', /databases/$(database)/documents/workspaces/$(w)/settings/schedule, n);
+          allow create: if signedIn() && docId in ['schedule', 'terms']
+            && revisionOk(w, 'settings/' + docId, /databases/$(database)/documents/workspaces/$(w)/settings/$(docId), n);
           allow update, delete: if false;
         }
       }
@@ -622,6 +687,43 @@ service cloud.firestore {
           allow create: if signedIn()
             && revisionOk(w, 'timetables/' + termId + '/slots/' + key,
                           /databases/$(database)/documents/workspaces/$(w)/timetables/$(termId)/slots/$(key), n);
+          allow update, delete: if false;
+        }
+      }
+
+      // ───────────── 上課日曆的例外日（calendarDays/{date}，D-42） ─────────────
+
+      match /calendarDays/{date} {
+        function dayOp() {
+          return opOk(opIn(w), 'calendarDay.set', 'calendarDay', 'calendarDays/' + date);
+        }
+
+        allow get, list: if owner(w);
+
+        allow create: if owner(w)
+          && exactKeys(['date', 'type', 'makeupWeekday', 'label', 'status',
+                        'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && calendarDayOk(date)
+          && created()
+          && stamped()
+          && dayOp()
+          && opCreates(opIn(w));
+
+        allow update: if owner(w)
+          && onlyChanged(['type', 'makeupWeekday', 'label', 'status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && calendarDayOk(date)
+          && versionNext()
+          && stamped()
+          && dayOp()
+          && opUpdates(opIn(w));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn()
+            && revisionOk(w, 'calendarDays/' + date,
+                          /databases/$(database)/documents/workspaces/$(w)/calendarDays/$(date), n);
           allow update, delete: if false;
         }
       }
