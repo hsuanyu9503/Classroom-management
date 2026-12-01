@@ -189,22 +189,26 @@ service cloud.firestore {
         && opCreates(opIn(actorHome()));
 
       // 依新狀態分派：active＝重新加入、revoked＝撤銷
+      // 不用三元運算子：分支中第一次出現「路徑依賴另一次 get 的 get」（opIn(actorHome())）時，
+      // Firestore Emulator 1.22.0 內部錯誤（IllegalStateException: ternary operator predicate is always boolean），
+      // SDK 無限重試而不是回 permission-denied（見 test/rules/emulator-ternary.test.js）。
+      // 改寫為兩個互斥的 && 分支；第二個分支原本就要求 d().status == 'revoked'，行為與三元運算子相同。
       allow update: if isAdmin()
         && versionNext()
         && stamped()
         && opUpdates(opIn(actorHome()))
-        && (d().status == 'active'
+        && ((d().status == 'active'
           // 重新加入：不能用網頁恢復平台管理者（標記保留會恢復管理者權限；D-38 只能由本機管理程式處理）
-          ? (resource.data.status == 'revoked'
+          && (resource.data.status == 'revoked'
             && resource.data.get('platformAdmin', false) == false
             && onlyChanged(['status', 'note', 'addedBy', 'addedAt', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
             && d().note is string && d().note.size() <= 200
             && d().addedBy == uid()
             && d().addedAt == request.time
-            && opOk(opIn(actorHome()), 'allowlist.add', 'allowlist', 'allowlist/' + e))
+            && opOk(opIn(actorHome()), 'allowlist.add', 'allowlist', 'allowlist/' + e)))
           // 撤銷：不能撤銷自己或任何平台管理者
-          : (resource.data.status == 'active'
-            && d().status == 'revoked'
+          || (d().status == 'revoked'
+            && resource.data.status == 'active'
             && e != emailKey()
             && resource.data.get('platformAdmin', false) == false
             && onlyChanged(['status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
