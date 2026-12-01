@@ -2,6 +2,7 @@
 
 > 版本：A1.3（草案）　｜　更新：2026-11-30
 > A1.8：PR #4 第 3 輪（REV-013-R3）：SDK 內部重試與提交階段納入判定、版本衝突經 SDK 提交驗證後才結案、嘗試紀錄的退役規則。
+> A1.14：D-42 確認：上課日曆改為 `settings/terms`＋`calendarDays/{date}`（不使用 `calendar/{year}`，保留預設拒絕）；某一天實際課表的解析順序見 `docs/decisions/D-42-calendar.md` §5。
 > A1.13：M3 合併（PR #6，`8430cf6`）後的文件收尾：D-45～D-52 負責人決策、SDK heartbeat IndexedDB 例外（D-51）、Firebase Auth 跨分頁登出剩餘風險（D-52）。
 > A1.12：PR #6 第 2 輪複驗（REV-023-R2、REV-024-R2、REV-030-R2）：舊實例結束失敗時不啟用下一個帳號、保留操作的退役納入收尾鎖、登出意圖綁定原帳號、重試只重試 Auth 登出、收尾中的操作算 pending（§6.3）。
 > A1.11：PR #6 第 1 輪審查（REV-022～032）：立即隔離與安全收尾分開、操作綁定工作階段、登出失敗、權限撤銷時清除、A4 失敗復原、重新整理後的說明、測試建置只能用 demo-、登入保存方式順序（§6.3）。
@@ -77,7 +78,8 @@ workspaces/{wid}/students/{studentId}                         學生身分
 workspaces/{wid}/enrollments/{enrollmentId}                   在籍：班級、座號與有效期間
 workspaces/{wid}/classes/{cid}                                班級（建班者的教學角色、科目、狀態）
 workspaces/{wid}/settings/schedule                            上課日曆設定：節次（依星期）、批改時間
-workspaces/{wid}/calendar/{year}                              上課日曆：假日、補課、活動
+workspaces/{wid}/settings/terms                               ★ 學期起訖（D-42：termId → startDate、endDateExclusive、label、status）
+workspaces/{wid}/calendarDays/{YYYY-MM-DD}                    ★ 上課日曆的例外日（D-42：holiday／no-school／makeup／event；沒有文件＝依預設）
 workspaces/{wid}/timetables/{termId}/slots/{星期-節次}          ★ 教師課表（每格一份；D-35、D-41）
 workspaces/{wid}/timetableChanges/{date}/periods/{節次}       ★ 臨時調課（每天每節一份；D-35、D-41）
 workspaces/{wid}/classes/{cid}/…                              作業、點名、請假（§4.1.1–§4.1.3）
@@ -142,7 +144,7 @@ workspaces/{wid}/classes/{cid}/leaveRecords/{leaveId}         請假紀錄
 - **`timetables/{termId}/slots/{星期-節次}`**（D-41）：`termId`、`slotKey`（與文件 ID 相同；星期 1–7、節次 1–10）、`classId`、`subject`、`status`（`active`／`removed`）、`version`。每格一份文件，所以一格只能放一個班；「移除」以 `status = removed` 表示（`classId`、`subject` 為 null），不刪除。節數與上午／下午分界取自 `settings/schedule`。
 - **`timetableChanges/{date}/periods/{節次}`**（D-41）：`date`（`YYYY-MM-DD`；Rules 檢查各月天數，2 月一律允許 29 日，閏年由網頁端檢查）、`period`（與文件 ID 相同）、`action`（`replace`／`cancel`／`add`）、`classId`、`subject`、`note`（≤100 字）、`status`（`active`／`removed`＝撤回這筆調課）、`version`。每天每節一份文件，所以同一節次只有一筆；**只影響當天**，不改學期課表。`cancel` 與 `removed` 時 `classId`、`subject` 為 null。
 - **Rules 完整檢查每一格與每一筆**（D-41）：`classId` 必須是自己空間中**未封存**的班（以寫入後狀態判斷）、科目 1–30 字。讀取成本：整學期課表＝已填格數（約 25–35 次讀取）、某一天的調課 ≤10 次；每格或每筆修改是一次受控寫入（5 份寫入）。
-- **某一天的實際課表**＝學期課表中該星期的格子 → 套用當天的 `timetableChanges` → 排除上課日曆中的假日（補課日依日曆指定要比照星期幾）。
+- **某一天的實際課表**（D-42，`docs/decisions/D-42-calendar.md` §5）＝所屬學期（`settings/terms`；不在學期內＝沒有課）→ 日曆例外（`calendarDays/{date}`：假日、停課＝沒有課；補課日＝比照 `makeupWeekday`；週末預設沒有課）→ 該學期該星期的格子 → 節數上限（`settings/schedule`）→ 當天的 `timetableChanges`（假日當天的 `add` 不生效並標示）→ 封存班級標示。
 - 用途：首頁「今天的課」、科任班的節次點名（D-34）、作業登記時預設科目。
 
 ### 4.1.4 交接包（Q-21，規則討論中）
