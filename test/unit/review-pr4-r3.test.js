@@ -390,3 +390,32 @@ describe('REV-013-R4：確定未提交的證據不能只看當下的 inFlight', 
     assert.equal((await submitCommand({}, rename('D'))).status, SubmitStatus.FORBIDDEN);
   });
 });
+
+// PR #4 最終獨立審查（docs/reviews/PR4-review-4.md 變異 M3 存活）要求的合併後測試維護：
+// runCommandTransaction catch 區塊的防護
+//   if (commitPending && err?.code !== 'permission-denied') entry.mayHaveWritten = true;
+// 只在「SDK 用完 5 次嘗試、最後一次 callback 走到提交、提交回非 permission-denied 的錯誤」時才有作用：
+// 前 4 次 callback 沒有走到提交，callback 重新執行時的那一處記錄（M2）不會觸發。
+describe('REV-013-R4 M3：最後一次提交結果不明、SDK 不再重試', () => {
+  it('前 4 次只做唯讀版本檢查且驗證失敗 → 第 5 次提交回 unavailable（未套用）→ 未傳 afterUnknown 重送被拒：目前無法存取，不得回報未獲允許', async () => {
+    const cmd = rename('B');
+    // mock 構造：第 1～4 次 callback 讀到的版本不允許（只讀、不寫），提交驗證失敗（failed-precondition）而重試；
+    // 第 5 次讀到允許的版本、產生寫入，提交回 unavailable、伺服器端尚未套用（'delayed'）。
+    server.beforeRead = (p) => { if (p === CLASS) seedClass(server.callbackRuns <= 4 ? 2 : 1); };
+    server.commitPlan = [...Array(4).fill('failed-precondition'), 'delayed'];
+    const first = await submitCommand({}, cmd);
+    assert.equal(server.callbackRuns, 5); // SDK 已用完 5 次嘗試，沒有再執行 callback
+    assert.equal(server.delayed.length, 1); // 只有第 5 次走到提交
+    assert.equal(server.delayed[0].writes.length > 0, true);
+    assert.equal(first.status, SubmitStatus.UNKNOWN);
+
+    server.beforeRead = null;
+    server.commitPlan = ['permission-denied'];
+    const r = await submitCommand({}, cmd); // 呼叫者沒有傳 afterUnknown
+    assert.equal(server.docs.get(CLASS).version, 1); // 確認當下：尚未套用
+    assert.notEqual(r.status, SubmitStatus.FORBIDDEN);
+    assert.equal(r.status, SubmitStatus.UNKNOWN_FORBIDDEN);
+    assert.equal(applyDelayed(), 1); // 先前提交延遲套用：確實可能已寫入
+    assert.equal((await queryReceipt({}, cmd)).status, SubmitStatus.COMPLETED);
+  });
+});
