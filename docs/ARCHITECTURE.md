@@ -80,7 +80,7 @@ workspaces/{wid}/auditLog/{operationId}                       成功操作的稽
 1. **個人空間**（D-04）：每位老師第一次登入時建立 `ws_{uid}`；自己建的班與學生都放在裡面。
 2. **不共用班級**（D-33）：取消班級成員與邀請（原 `members`、`invites`）。權限只看「這個空間是不是你的」：`workspaces/{wid}.ownerUid == request.auth.uid`。
 3. **`principals/{uid}` 取代 `principals`＋`authBindings`**：停用以 `principals.status = disabled` 表示，Rules 每次讀取。
-4. **平台管理者看不到班級資料**（D-06）。注意：Firebase 專案擁有者在 Firebase Console 技術上仍看得到所有資料，必須寫進資料處理說明（Q-14）。
+4. **平台管理者看不到其他老師的班級資料**（D-06）；在自己的個人空間與一般老師相同（D-39）。注意：Firebase 專案擁有者在 Firebase Console 技術上仍看得到所有資料，必須寫進資料處理說明（Q-14）。
 5. **收據不存 requestHash**，改為直接保存命令欄位，因為 Rules 無法可靠地重算 canonical JSON 雜湊。
 
 ### 4.1 主要欄位
@@ -163,7 +163,7 @@ workspaces/{wid}/classes/{cid}/leaveRecords/{leaveId}         請假紀錄
 | 請假紀錄 | ✓ | ✗（點名時直接記請假或缺席） |
 | 出缺席統計 | ✓ | ✓（依節次） |
 
-- 平台管理者只管理 `allowlist` 與 `principals.status`，**沒有任何班級資料的讀取權**（D-06）。
+- 平台管理者的管理權限只有 `allowlist` 與 `principals.status`，**沒有讀寫其他老師班級資料的權限**（D-06）。
 - **能力疊加**（D-39）：平台管理者帳號也是一般老師，可以在**自己的**個人空間建班、使用全部功能；D-06 指的是「看不到別人的班級資料」。
 - 班級移轉（老師離開或換人帶班）只能用本機管理程式（D-07）；交接包（Q-21）是給「看資料」用的，不是移轉。
 
@@ -313,7 +313,7 @@ docs/
 
 | 帳號 | 對應 fixture | 白名單 | 空間與班級 |
 |---|---|---|---|
-| `admin@example.test` | （新增） | ✓ | 平台管理者；沒有任何班級 |
+| `admin@example.test` | （新增） | ✓ | 平台管理者；seed 中沒有班級（可在自己的空間建班，D-39） |
 | `teacher.sc01@example.test` | `ACTOR-SC01-TEACHER` | ✓ | WS-SC01 的主人；CLASS-606-SC01 導師班 |
 | `teacher.a17@example.test` | `ACTOR-TEACHER` | ✓ | WS-A17 的主人；CLASS-606-A17 導師班 |
 | `teacher.multi@example.test` | （新增） | ✓ | 自己的空間中有兩個班：一個導師班、一個科任班（含課表） |

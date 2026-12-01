@@ -211,3 +211,20 @@ M14 | D-38 網頁可重新加入已撤銷的平台管理者 | 失敗測試數 1 
 ## 負責人確認
 
 - **D-38**（白名單 `platformAdmin` 雙重標記）與第一次登入不能先讀收據的例外：審查者原則同意，**負責人 2026-12-01 正式確認**。
+
+## 第 2 輪：最終增量複驗（2026-12-01）
+
+- **Reviewed Head**：`d5b70d400b46e5ae86054ee75cce2cb95d6ea139`；Base `8e4e008`；CI merge `e1b7fa0`；CI run 46555912369
+- **Verdict**：CONDITIONAL APPROVAL；Merge Gate：待文件收尾
+- **REV-001～008**：全數 CLOSED（REV-002 僅限 M1 Rules 範圍；M2 的 `OPERATION_REUSE_MISMATCH` 列入 HANDOFF §4.1 Gate）
+
+| # | 要求 | 處理 | 檔案 | 狀態 |
+|---|---|---|---|---|
+| REV-009 | 依 D-39 修正與「能力疊加」衝突的現行描述 | SPEC §4.1 M1 頁與 §5 第 3 項；ARCHITECTURE §4 第 4 點、§5.1、§9 seed 表；`firestore.rules` 開頭註解；HANDOFF D-04／D-06 加註 D-39 補充（決定紀錄保留原文）。授權邏輯未修改 | `docs/SPEC.md`、`docs/ARCHITECTURE.md`、`docs/HANDOFF.md`、`firestore.rules`（只有註解） | 已修正，待最終核對 |
+| REV-010 | M2、M5 名冊分批 Gate | HANDOFF §4.1：分批、逐批版本、座號檢查、穩定 operationId、部分完成、收據查詢、安全續傳、E2E 注入驗收 | `docs/HANDOFF.md` | 已建立 Gate |
+| REV-011 | M4 課表解析 Gate | HANDOFF §4.1：跨學期參照、封存班級、有效節次、調課撤回、日曆與補課日 | `docs/HANDOFF.md` | 已建立 Gate |
+| REV-012 | M2、M4 多格課表逐筆寫入 Gate | HANDOFF §4.1：逐格受控寫入、部分成功、結果未確認、安全重送 | `docs/HANDOFF.md` | 已建立 Gate |
+| — | 保留 M2 完整命令比對、`OPERATION_REUSE_MISMATCH`、回應遺失、版本衝突 | HANDOFF §4.1「M2 共同」 | `docs/HANDOFF.md` | 已建立 Gate |
+
+**未修改**：測試名稱 `identity.test.js`「拒絕：平台管理者讀取任何空間資料」實際只測其他老師的空間。依本輪「只改文件與註解」的限制保留原字串，留待 M2 時一併更正。
+

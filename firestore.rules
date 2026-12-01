@@ -11,7 +11,8 @@ rules_version = '2';
 //   目標文件＋revision＋operationReceipt＋event＋auditLog 一起寫入，彼此以 getAfter() 互相驗證。
 //   收據是樞紐：目標文件指向收據（lastOperationId），收據再驗證目標、revision、event、audit 都在同一批寫入中。
 //   「在同一批寫入中」以 committedAt／updatedAt == request.time 證明。
-// - 平台管理者只能管理 allowlist 與 principals.status，沒有讀取任何空間資料的路徑（D-06）。
+// - 平台管理者的管理權限只有 allowlist 與 principals.status；沒有讀寫其他老師空間的路徑（D-06）。
+//   平台管理者在自己的個人空間與一般老師相同，可以使用教師功能（D-39 能力疊加）。
 // - 上限（Emulator 實測）：一個請求最多存取 20 份「不同」文件（同一路徑重複存取不重算）；
 //   每份文件的規則最多評估 1000 個運算式。每個規則依 commandType 或新狀態分派到單一分支。
 
