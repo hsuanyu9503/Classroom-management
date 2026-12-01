@@ -2,6 +2,9 @@
 
 > 版本：A1.3（草案）　｜　更新：2026-11-30
 > A1.8：PR #4 第 3 輪（REV-013-R3）：SDK 內部重試與提交階段納入判定、版本衝突經 SDK 提交驗證後才結案、嘗試紀錄的退役規則。
+> A1.12：PR #6 第 2 輪複驗（REV-023-R2、REV-024-R2、REV-030-R2）：舊實例結束失敗時不啟用下一個帳號、保留操作的退役納入收尾鎖、登出意圖綁定原帳號、重試只重試 Auth 登出、收尾中的操作算 pending（§6.3）。
+> A1.11：PR #6 第 1 輪審查（REV-022～032）：立即隔離與安全收尾分開、操作綁定工作階段、登出失敗、權限撤銷時清除、A4 失敗復原、重新整理後的說明、測試建置只能用 demo-、登入保存方式順序（§6.3）。
+> A1.10：M3 登入與帳號（§6.3）：登入保留方式（D-43）、每個登入工作階段一個 Firestore 實例、登出／重新登入／換帳號的生命週期（REV-013-R3）、測試建置與正式建置分開（REV-021）。
 > A1.9：PR #4 第 4 輪（REV-013-R4）：「沒有其他嘗試」改以嘗試代數判定（不只看當下的進行中數量）；記錄已結束的提交是否可能已寫入；收據不存在但版本仍允許時，不再只靠「已結束的 RPC 不會延遲套用」的假設結案。
 > A1.7：PR #4 第 2 輪複驗修正（REV-013-R2、015-R2、016-R2、018-R2）：被拒後以「唯一嘗試」判定確定未提交、收據與版本一致讀取、非普通物件契約、序列執行鎖。
 > A1.6：PR #4 獨立審查第 1 輪修正（REV-013～019）：被拒後先查收據、確認讀取只用伺服器、真正不可變的計畫與狀態、執行鎖、階段式錯誤。
@@ -308,6 +311,46 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **階段式結果**（REV-017、018、018-R2）：序列的每一步記錄 `stage`（freeze／submit／query）、狀態、錯誤碼與 quota，`run()` 永遠不丟出例外。凍結前讀取失敗＝`not_sent`（沒有命令、不查詢收據、下次重新凍結）。續傳時只有 query **正常回傳**的伺服器確認不存在（`not-found`）才自動重送；query 丟出例外時一律記為 `query-failed`（原錯誤碼放在 `cause`），不論錯誤碼為何都不自動重送；查詢失敗或被拒保留原狀態，使用者明確要求（`resendUnconfirmed`）才重送同一操作。
 - **名冊分批的座號**：凍結每一批前讀最新名冊檢查座號；凍結後到提交前若另一個分頁改了名冊，`meta/roster` 版本改變，該批得到版本衝突，所以不會產生重複座號（前提是所有名冊修改都經過 `meta/roster`）。
 - **讀取成本**：每批名冊送出前讀一次在籍清單，30 人分 8 批約多 8 次清單讀取（每次約為班級人數）。
+
+### 6.3 登入與帳號（M3，`web/src/app/`、`web/src/ui/`）
+
+| 模組 | 內容 | 依賴 Firebase |
+|---|---|---|
+| `firebase/init.js` | `initializeAuth`（登入保留方式）、`createDb`／`terminateDb`（每個工作階段一個 Firestore 實例）、`signInWithGoogle`（彈出視窗） | 是 |
+| `data/account.js` | 帳號確認 `checkAccess`（白名單 → principal）、`listClasses`、`readClass`（沒有權限＝不存在）；一律伺服器讀取 | 是 |
+| `app/session.js` | 登入工作階段的狀態與生命週期（登入、確認帳號、A4 建立個人空間、登出、重新登入、換帳號） | 否（注入） |
+| `ui/result-model.js`、`ui/result-card.js` | P4 送出結果元件（SPEC §4.3、DESIGN §4） | 否 |
+| `ui/app.js` | A1–A4、帳號列、E1–E3、班級清單與摘要（帳號隔離驗收用的最小版；C1 完整功能在 M4） | 否 |
+| `testing/e2e-hooks.js` | **只在測試建置**：注入點、模擬 Google 登入、記憶體快照、SDK 探測 | 是 |
+
+- **登入保留方式**（D-43）：`initializeAuth(app, { persistence: [browserLocalPersistence, browserSessionPersistence] })`（local 在前：SDK 只在啟動時選定的保存方式上監聽其他分頁的 storage 事件，`setPersistence` 不會移動監聽；session 在前時，之後勾選常用裝置登入的分頁收不到其他分頁的登出或換帳號）；每次登入前依勾選呼叫 `setPersistence`。不用 `getAuth`（預設 IndexedDB），ESLint 禁止 `getAuth`、`indexedDBLocalPersistence`。已核對 `@firebase/auth` 原始碼：`browserSessionPersistence` 沒有 `_shouldAllowMigration`，啟動時不會被搬到 localStorage。
+- **帳號確認**：Google 登入且 email 已驗證 → 讀自己的 `allowlist/{小寫 email}`（不存在或非 active＝A3）→ 讀自己的 `principals/{uid}`（不存在＝A4、`disabled`＝停用）。權限確定前不讀其他文件（§6.1 已知 SDK 行為）。
+- **每個登入工作階段一個 Firestore 實例**：登入時 `createDb()`，登出、重新登入、換帳號、被動結束時 `terminate`；記憶體快取與進行中的請求一起結束，也避開「同一實例讀取被拒後不會恢復」的已知行為。工作階段以 epoch 區分，舊工作階段的非同步結果一律丟棄。
+- **兩個階段**（REV-022、REV-023）：
+  1. **立即隔離**（同步）：帳號改變、被動結束、確認登出的那一刻，epoch 失效、目前的工作階段與 Firestore 實例不再提供給頁面（`context().db` 為 null）、操作解除綁定、公開狀態清空成「轉換中」（`Phase.TRANSITION`）。不等 terminate、交易、退役或確認視窗；確認視窗在帳號改變時關閉、不再生效。
+  2. **安全收尾**（非同步，依序，同一個收尾鎖）：等前一個工作階段所有進行中的送出／查詢自然結束（不以逾時或 terminate 推論未提交）→ terminate 舊實例 → 退役或保留。收尾全部完成後才依 Auth 最新的帳號（`desired`）啟用；期間的 Auth 事件只更新 `desired`。
+     - **terminate 失敗**（第 2 輪）：收尾鎖保持持有，畫面維持遮蔽並提供「再試一次」與重新整理頁面，不啟用下一個帳號（沒有 SDK 證據能證明失敗的實例已安全結束）。
+     - **換帳號時捨棄保留的操作**（第 2 輪）：退役排入同一個收尾鎖（`queueHeldRetire`），退役與新工作階段不交錯。
+     - **收尾中的操作**不放回公開狀態，但仍算 pending（`hasPendingWork`；重新整理後的說明）。超過 10 秒仍未完成時標示 `stuck`，畫面提示重新整理頁面（重新整理會清除記憶體中的全部操作；SPEC §4.3 第 5 點）。
+- **生命週期**（HANDOFF §4.1 REV-013-R3 Gate）：
+
+| 事件 | 結果尚未確認的操作 | `resetAttemptRegistry()` | 畫面與記憶體 |
+|---|---|---|---|
+| 按「登出」 | 先等送出結束；有未確認者先確認（可返回）；之後捨棄 | 呼叫（退役，等所有送出結束；不強制） | 立即清空；Auth 登出**成功**才顯示「已登出」；失敗＝`SIGN_OUT_FAILED`（資料已清空，「再試一次」只重試 Auth 登出，期間不能登入） |
+| 登出意圖（第 2 輪） | — | — | 綁定原帳號（uid）與世代；呼叫 `signOut` 前以 `currentUser()` 確認，Auth 已是其他帳號就不登出、改為切換（不把另一個分頁的新帳號登出） |
+| 「重新登入」（目前無法存取）、被動結束（其他分頁登出、登入失效） | 保留，等同一個帳號登入 | 不呼叫（保留提交歷史） | 立即清空；提示同一個帳號（email 遮蔽） |
+| 之後以同一個帳號登入 | 重新綁定到新的工作階段，可「查詢結果」或重送同一操作（SPEC §4.3 第 6 點） | 不呼叫 | — |
+| 之後以其他帳號登入、或偵測到帳號改變 | 捨棄 | 呼叫（退役） | 立即清空；提示「已切換帳號」 |
+
+  A4 的建立個人空間操作若已存在（任何狀態），沿用，不產生新的 `operationId`。
+- **操作綁定工作階段**（REV-027）：每個操作記錄 `uid`、`epoch`、`closed`；I/O 前檢查屬於目前的工作階段，否則回 `SESSION_CLOSED`，不進入資料層。同一個帳號重新登入時明確重新綁定。M2 的退役機制不變。
+- **權限變更**（REV-026、SPEC §4.2 第 4 點）：讀取自己空間的資料被拒，或送出被拒（FORBIDDEN、UNKNOWN_FORBIDDEN）時，獨立確認自己的帳號；結果不是 READY 時提示「權限已變更」，並清除 `workspaceId`、`principal` 與畫面快取（操作與提交歷史保留）。E1 的回應與畫面不變（`readClass` 的 `onDenied` 只是另外的訊號）。
+- **A4 失敗復原**（REV-029）：確定未寫入（FORBIDDEN、CONFLICT、ERROR）並關閉結果後，顯示「再試一次」，由使用者建立新的操作；結果不明不建立新的操作；離線時等連線恢復才送出。
+- **重新整理後**（REV-030）：有進行中或未確認的操作時，`history.state` 記一個布林值（不寫 storage，不含任何資料或 ID）；重新整理後說明「先前的送出結果無法自動確認，請以目前內容判斷。」，並且**不自動建立個人空間**（使用者按「建立個人空間」；負責人確認事項 C-6）。
+- **sessionStorage 的限制**：瀏覽器的「還原分頁」、複製分頁或由本站開啟的新分頁可能複製 sessionStorage（沿用登入）；共用電腦仍應登出。
+- **測試建置與正式建置**（REV-021、REV-028）：開發伺服器與測試建置（`DEV` 或 `MODE === 'e2e'`，`mustUseDemo`）只接受 demo- Emulator 設定；`installTestHooks(config)` 安裝前再次確認。`main.js` 只在 `import.meta.env.MODE === 'e2e'` 時動態匯入 `testing/e2e-hooks.js`；正式建置中這個條件是常數 false，整段與注入模組都不打包。`check:bundle` 檢查正式建置 `dist/` 不含注入標記、`__cmTest`、注入模組；`check:bundle:e2e` 檢查測試建置 `dist-e2e/` 含注入模組。E2E 另以正式建置（`vite preview`）確認頁面上沒有 `__cmTest`、載入的程式不含標記；並以**實際的測試建置產物** `dist-e2e/`（Playwright 專案 `e2e-dist`）完成回應遺失與額度用完，且虛構的非 demo- 設定被拒、沒有任何連到非本機的請求。
+- **E2E 的登入**：Auth Emulator 的 Google 彈出視窗需要載入 `apis.google.com` 的程式，E2E 不依賴外部網站，因此**測試建置**以模擬的 Google 憑證（`signInWithCredential`）取代彈出視窗；登入保留方式仍走同一個 `applyPersistence`。登入失敗（取消、彈窗被擋、網路錯誤）以 Firebase Auth 的錯誤碼注入。**正式的彈出視窗流程沒有自動化測試**。
+- **瀏覽器 storage**：只有 Firebase Auth 的登入憑證（`firebase:authUser:*`，sessionStorage 或 localStorage）。另外 Firebase SDK（`@firebase/app`）會自行建立 IndexedDB `firebase-heartbeat-database`，內容只有「上次送出使用統計的日期」（E2E 讀出全部內容確認沒有帳號或資料）。
 
 ## 7. 技術選擇
 

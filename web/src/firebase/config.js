@@ -22,6 +22,15 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * 必須使用 demo- Emulator 專案的環境（REV-028）：開發伺服器（DEV）與 E2E 測試建置（MODE === 'e2e'）。
+ * 測試建置的 DEV 是 false，只看 DEV 會讓測試建置接受正式專案的設定。
+ * @param {{ DEV?: boolean, MODE?: string }} env import.meta.env
+ */
+export function mustUseDemo(env) {
+  return !!env?.DEV || env?.MODE === 'e2e';
+}
+
 export function isDemoProject(projectId) {
   return typeof projectId === 'string' && projectId.startsWith('demo-');
 }

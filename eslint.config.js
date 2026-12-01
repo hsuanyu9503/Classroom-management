@@ -34,13 +34,18 @@ const browserStorageGuards = {
           ],
           message: '不得開 Firestore 離線快取，只用 memoryLocalCache（CLAUDE.md）。',
         },
+        {
+          name: 'firebase/auth',
+          importNames: ['getAuth', 'indexedDBLocalPersistence'],
+          message: '登入保留方式只用 D-43 的 browserLocalPersistence／browserSessionPersistence；getAuth 預設使用 IndexedDB，請用 initializeAuth（web/src/firebase/init.js）。',
+        },
       ],
     },
   ],
 };
 
 export default [
-  { ignores: ['dist/', 'node_modules/', 'test-results/', 'playwright-report/', '.firebase/'] },
+  { ignores: ['dist/', 'dist-e2e/', 'node_modules/', 'test-results/', 'playwright-report/', '.firebase/'] },
   js.configs.recommended,
   {
     files: ['web/**/*.js'],

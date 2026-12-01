@@ -7,13 +7,17 @@
     <title>Classroom Management</title>
     <link rel="stylesheet" href="./styles/tokens.css" />
     <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/app.css" />
   </head>
   <body>
+    <a class="skip-link" href="#main">跳到主要內容</a>
     <div id="env-banner" class="env-banner" role="note" hidden>開發環境｜虛構資料</div>
     <header class="account-bar">
       <span class="site-name">Classroom Management</span>
+      <div id="account-slot" class="account-slot"></div>
     </header>
-    <main id="main" class="main">
+    <div id="banners" class="banners"></div>
+    <main id="main" class="main" tabindex="-1">
       <p id="app-status" class="app-status" role="status" aria-live="polite" data-state="loading">載入中…</p>
     </main>
     <footer class="site-footer">
