@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）與 D-33～D-35 文件（PR #3）已合併（`main` `8e4e008`）；**M1** 在 `claude/m1-rules`（PR #2）。ChatGPT 獨立審查第 1 輪 REQUEST CHANGES（REV-001～008），已逐條修正（`docs/reviews/PR2-review-1.md`）。第 2 輪最終增量複驗（Reviewed Head `d5b70d4`）：**CONDITIONAL APPROVAL**，REV-001～008 全數 CLOSED；第 2 輪要求的文件收尾（REV-009～012）已完成，**等待最終增量核對**。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、**M1**（PR #2，Reviewed Head `9382963`，ChatGPT 最終增量核對後合併）已在 `main` `40ff0bb`。**M2** 資料存取層在 `claude/m2-data-layer`，等待獨立深度審查（L3）。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -13,7 +13,7 @@
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
-- 下一步：ChatGPT 最終增量核對 → 負責人合併 PR #2 → M2 資料存取層（須通過 §4.1 的 M2 Gate）（須依 ARCHITECTURE §6.1 的 intent 契約實作 `OPERATION_REUSE_MISMATCH`）。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
+- 下一步：M2 送獨立深度審查（L3）→ 負責人合併 → M3 登入與帳號。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -107,8 +107,8 @@
 | 步驟 | 內容 | 風險 | 完成條件（SPEC §5） |
 |---|---|---|---|
 | M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
-| M1 ✅ 條件核准（待最終核對） | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
-| M2 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
+| M1 ✅ PR #2 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
+| M2 🔍 審查中 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
 | M3 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（移植 ver.Next `web/app.js` 的狀態機） | L3 | 第 1、2、12、13、15 項 |
 | M4 | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
 | M5 | 名冊與匯入（Excel／CSV／貼上） | L2 | 第 5 項；＋**§4.1 Gate：REV-010** |
@@ -120,12 +120,12 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 
 M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒有通過，該步驟不得宣稱完成。本階段只建立規格與 Gate，不提前開發。
 
-**M2 共同（保留自 SPEC §5、ARCHITECTURE §6）**
+**M2 共同（保留自 SPEC §5、ARCHITECTURE §6）**　狀態：M2 資料層已實作與測試（`test/unit/data-core.test.js`、`test/data/submit.test.js`），待審查
 - **完整命令比對**：收據已存在時，比對凍結命令與收據的 `commandType`、`targetType`、`targetId`、`expectedVersion`、`intent`（契約見 ARCHITECTURE §6.1）。全部相同＝已完成，任何不同＝`OPERATION_REUSE_MISMATCH`。每種命令都要有「同一 `operationId`、不同輸入」的測試。
 - **回應遺失**（SPEC §5 第 10 項）：測試注入「交易成功後回應遺失」→ 顯示「結果尚未確認」→ 查詢結果取得同一份收據 → 只有一次修改。
 - **版本衝突**（SPEC §5 第 8 項）：`expectedVersion` 不符 → `VERSION_CONFLICT`，不覆蓋；重新讀取後由使用者建立**新**操作。
 
-**REV-010｜M2、M5：名冊分批匯入**
+**REV-010｜M2、M5：名冊分批匯入**　狀態：M2 資料層部分已實作與測試（`roster.js`、`sequence.js`、`test/data/sequence.test.js`）；畫面與 E2E 在 M5
 - **分批**：每批最多 4 人（D-40），依序送出，同一班同時只有一批在處理。
 - **逐批版本**：每批以最新的 `meta/roster` 版本作為 `expectedVersion`。衝突時重新讀取名冊、重新檢查，才能為剩下的人建立新的批次操作；不得自動覆蓋。
 - **座號檢查**：每批送出前，與「最新名冊＋本次已完成的批次」比對座號與學生是否重複（Rules 只檢查同一批之內）。
@@ -143,7 +143,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **日曆與補課日**：D-42 格式經負責人確認後實作。假日不顯示課程；補課日依指定的星期顯示（SPEC §5 第 6 項）。
 - **驗收**：上述每一項都有單元測試（實際課表解析）與 E2E。
 
-**REV-012｜M2、M4：多格課表的逐筆受控寫入**
+**REV-012｜M2、M4：多格課表的逐筆受控寫入**　狀態：M2 資料層部分已實作與測試（`timetable.js`、`sequence.js`）；畫面與 E2E 在 M4
 - 一次編輯多格時，每一格是一個獨立的受控寫入，各自凍結 `operationId` 與 `expectedVersion`，依序送出。
 - **部分成功**：逐格顯示結果（已完成／衝突／結果尚未確認／未獲允許），不得整體顯示成功。
 - **結果未確認**：以原 `operationId` 查收據；「重新送出同一操作」不會重複修改。
@@ -172,6 +172,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 ## 6. 從先前專案帶過來的已知限制與風險
 
 - **Emulator 不等於正式環境**：Emulator 的 Firestore 交易用鎖（約 2 秒逾時），正式環境是樂觀並行；衝突與競爭的行為要在正式專案另外驗證（Q-09 之後）。
+- **Emulator 交易競爭回 permission-denied**（M2 實測）：兩個分頁同時送出時，後送出的一方在 Emulator 得到 permission-denied（正式環境應為 aborted）。資料層以「再讀一次目標版本」判斷為衝突（ARCHITECTURE §6.2）；正式環境的行為須另外驗證（Q-09）。
 - **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後再讀同一文件仍被拒，新實例才正確。M2／M3 要處理，並在正式環境確認。
 - **Rules 無法檢查的部分**：同一班座號與**既有**名冊不重複（同一批內已檢查），由 M5 網頁端檢查；只影響主人自己的資料。
 - **名冊每批 4 人**（D-40）：30 人的班要分 8 次受控寫入；M5 須逐批處理「結果尚未確認」。
@@ -186,6 +187,20 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **Rules 是唯一防線**：沒有伺服器程式可以補救，Rules 測試的完整度直接決定安全性。
 
 ## 7. 測試結果
+
+### M2（`claude/m2-data-layer`，2026-12-01，本機 Node 22＋Firestore Emulator）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 資料層單元測試 | `npm run test:unit` | 已通過 92/92（含資料層 68 項：錯誤對應、13 種命令的 intent 契約與「同一 operationId、不同輸入」、樣板、凍結操作、依序執行、匯入計畫、多格課表） |
+| 資料層整合測試 | `npm run test:data` | 已通過 23/23（13 種命令經資料層通過 Rules；SPEC §5 第 8–11、15 項的資料層部分；MISMATCH；第一次登入；名冊分批 6 項；多格課表）；連跑 3 次穩定 |
+| 突變測試（手動腳本） | 逐一移除 10 條防線 | 10/10 被抓到；只經人工檢視 |
+| 正式建置不含測試注入點 | `npm run check:bundle` | 已通過 |
+| Rules 測試 | `npm run test:rules` | 已通過 308/308（Rules 未修改） |
+| E2E | `npm run test:e2e` | 已通過 6/6（沒有介面變更） |
+| 畫面上的送出結果（P4）、E2E 注入 | — | 未執行（M3） |
+| 正式環境的交易競爭行為 | — | 未執行（Q-09 之後） |
+
 
 ### M1（`claude/m1-rules`，獨立審查第 1 輪修正後，2026-11-30，本機 Node 22＋Firestore Emulator）
 
@@ -252,3 +267,6 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | 負責人 → Claude Code | 正式確認 D-38（白名單 `platformAdmin` 雙重標記）與第一次登入的收據例外；PR #2 送 ChatGPT 複驗 |
 | 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #2 最終增量複驗（Reviewed Head `d5b70d4`）：CONDITIONAL APPROVAL；REV-001～008 CLOSED（REV-002 限 M1 Rules 範圍）；要求 REV-009 文件一致性、REV-010～012 後續驗收 Gate |
 | 2026-12-01 | Claude Code | REV-009：SPEC §4.1、§5 第 3 項、ARCHITECTURE §4、§5.1、§9、`firestore.rules` 開頭註解、HANDOFF D-04／D-06 依 D-39 修正；REV-010～012：HANDOFF §4.1 後續驗收 Gate；只改文件與註解 |
+| 2026-12-01 | ChatGPT → 負責人 | PR #2 最終增量核對通過；負責人合併（`main` `40ff0bb`） |
+| 2026-12-01 | 負責人 → Claude Code | 開始 M2 |
+| 2026-12-01 | Claude Code | M2 資料存取層（`claude/m2-data-layer`，L3）：受控寫入、收據查詢、錯誤對應、測試注入點、凍結操作、名冊分批與多格課表的資料層；ARCHITECTURE A1.5 §6.2；等待獨立深度審查 |

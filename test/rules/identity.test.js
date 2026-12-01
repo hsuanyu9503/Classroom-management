@@ -134,7 +134,7 @@ describe('平台管理者（D-04、D-06）', () => {
     await assertSucceeds(getDoc(doc(db, `platformAdmins/${USERS.admin.uid}`)));
   });
 
-  it('拒絕：平台管理者讀取任何空間資料', async () => {
+  it('拒絕：平台管理者讀取其他老師的空間資料（D-39：自己的空間不在此限）', async () => {
     const db = dbAs(env, USERS.admin);
     for (const p of SAMPLE_PATHS.filter((x) => x.startsWith('workspaces/'))) await assertFails(getDoc(doc(db, p)));
     await assertFails(getDocs(collection(db, `workspaces/${SC01.w}/classes`)));
