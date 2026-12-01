@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）都已合併，`main` `86009e4`。**M3 登入與帳號**在 `claude/m3-auth`（PR #6，待獨立審查，L3）。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）、變異 M3 回歸測試（PR #7）、allowlist upsert 修正（PR #8）都已合併，`main` `83d3196`。**M3 登入與帳號**在 `claude/m3-auth`（PR #6，已合併最新 `main`，待獨立審查，L3）。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -13,6 +13,7 @@
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
+- **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - 下一步：M3 獨立審查（L3）→ M4（開工前先提出 D-42 日曆格式）→ M5（重複匯入依 D-44）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
@@ -191,13 +192,14 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 6. 從先前專案帶過來的已知限制與風險
 
+- **Emulator 三元運算子缺陷**（M3 PR #6 發現；cloud-firestore-emulator v1.22.0）：三元運算子的分支中，第一次出現「路徑依賴另一次 get 的 get」（例如 `opIn(actorHome())`）時，Emulator 丟出 `IllegalStateException: ternary operator predicate is always boolean`，SDK 無限重試而不回 `permission-denied`。與 `resource == null` 無關（一般 create、update 也會發生，見 `test/rules/emulator-ternary.test.js`）。全集合探測 388 種寫入只有 allowlist 的 update 規則受影響，已改寫為 `(P && A) || (status == 'revoked' && B)`，行為不變。**之後的 Rules 不要在三元運算子分支中第一次使用相依的 get**；`test/rules/upsert-all.test.js` 會抓到。正式環境是否有相同缺陷未知（Q-09 之後驗證）。
 - **Emulator 不等於正式環境**：Emulator 的 Firestore 交易用鎖（約 2 秒逾時），正式環境是樂觀並行；衝突與競爭的行為要在正式專案另外驗證（Q-09 之後）。
 - **「確定未提交」的判定**（PR #4 第 2、3 輪）：只採用「從未有 callback 走到提交」或「伺服器驗證收據不存在」兩種證據，且同一操作沒有其他嘗試在進行中。依賴兩項：operationId 不離開分頁（若日後讓凍結操作跨分頁或持久化，必須重新設計），以及「已結束的提交 RPC 不會延遲套用」的假設（ARCHITECTURE §6.2）。M3 的生命週期規則見 §4.1 REV-013-R3 Gate。
 - **Emulator 交易競爭回 permission-denied**（M2 實測）：兩個分頁同時送出時，後送出的一方在 Emulator 得到 permission-denied（正式環境應為 aborted）。資料層以「再讀一次目標版本」判斷為衝突（ARCHITECTURE §6.2）；正式環境的行為須另外驗證（Q-09）。
 - **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後再讀同一文件仍被拒，新實例才正確。M3 以「每個登入工作階段一個 Firestore 實例」處理（ARCHITECTURE §6.3）；同一工作階段中權限改變（例如白名單恢復）仍需重新登入，正式環境須另外確認。
 - **Google 彈出視窗沒有自動化測試**（M3）：Auth Emulator 的彈出視窗需要 `apis.google.com`；E2E 在測試建置以模擬憑證登入，彈出視窗的實際流程（含彈窗被擋）只經人工檢視程式，須在正式環境演練時手動確認。
 - **Firebase SDK 的 IndexedDB `firebase-heartbeat-database`**（M3 實測）：`@firebase/app` 自行建立，只存使用統計的日期，沒有帳號或資料；CLAUDE.md 禁止的是學生資料，這個資料庫是否可接受請負責人確認。
-- **Emulator 評估 allowlist 的 update 規則時內部錯誤**（M3 發現）：不帶前提的 `setDoc`（upsert）寫 `allowlist/{e}` 時，Emulator 同時評估 update 規則，在三元運算子處丟出 `IllegalStateException: ternary operator predicate is always boolean`，SDK 把錯誤當成可重試而一直重送，沒有回 `permission-denied`。網頁端不會發出這種寫入；正式環境的行為未知。M1 Rules 未修改，另立工作調查並補 Rules 測試。
+- **Emulator 評估 allowlist 的 update 規則時內部錯誤**（M3 發現）：不帶前提的 `setDoc`（upsert）寫 `allowlist/{e}` 時，Emulator 同時評估 update 規則，在三元運算子處丟出 `IllegalStateException: ternary operator predicate is always boolean`，SDK 把錯誤當成可重試而一直重送，沒有回 `permission-denied`。網頁端不會發出這種寫入；正式環境的行為未知。**已由 PR #8 處理**：allowlist update 規則改寫三元運算子（行為不變）並新增 upsert Rules 測試；原因與範圍見上一條「Emulator 三元運算子缺陷」。
 - **Rules 無法檢查的部分**：同一班座號與**既有**名冊不重複（同一批內已檢查），由 M5 網頁端檢查；只影響主人自己的資料。
 - **名冊每批 4 人**（D-40）：30 人的班要分 8 次受控寫入；M5 須逐批處理「結果尚未確認」。
 - **Emulator 的存取計數可能與正式環境不同**：`exists`＋`get` 分開計算、批次中每份文件 10 次上限等，都是 Emulator 實測；正式環境須另外驗證（Q-09）。
@@ -212,11 +214,11 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
-### M3（`claude/m3-auth`，2026-12-01，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+### M3（`claude/m3-auth`，2026-12-01，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium；合併 `main` `83d3196`〔PR #7、#8〕後重跑）
 
 | 項目 | 命令 | 結果 |
 |---|---|---|
-| 單元測試 | `npm run test:unit` | 已通過 190/190（新增 `session.test.js` 13 項、`m3-ui.test.js` 12 項、`account.test.js` 7 項） |
+| 單元測試 | `npm run test:unit` | 已通過 191/191（M3 新增 `session.test.js` 13 項、`m3-ui.test.js` 12 項、`account.test.js` 7 項；另含 PR #7 的 1 項） |
 | E2E | `npm run test:e2e`（emulators:exec＋seed） | 已通過 45/45：測試建置 43、正式建置 2；本機連跑 3 次穩定 |
 | SPEC §5 第 1 項 | `login.spec.js` | 已通過：3 種網址未登入都回 A1；取消、彈窗被擋、網路錯誤的說明與重試 |
 | SPEC §5 第 2 項 | `login.spec.js` | 已通過：A3；直接以 SDK 讀寫 10 種都 `permission-denied`；第一次登入建立個人空間（A4） |
@@ -231,11 +233,33 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | D-43 | `login.spec.js` | 已通過：未勾選＝sessionStorage、新分頁需要登入；勾選＝localStorage、新分頁仍登入 |
 | 四種尺寸截圖、無水平溢出 | `viewports.spec.js`（`SCREENSHOT_DIR=docs/screenshots/m3`） | 已通過：11 種畫面×4 尺寸，44 張截圖 |
 | 鍵盤操作 | `login.spec.js`、`results.spec.js` | 已通過：跳到主要內容、勾選、登入、班級切換、班級連結、登出；對話框 Escape 返回、焦點回到按鈕；焦點樣式可見 |
-| Rules、資料層、smoke | `npm run test:rules`、`test:data`、`test:emulator-smoke` | 已通過 308/308、47/47（Rules 與資料層未修改） |
-| lint、建置、安全檢查 | `npm run lint`、`build`、`build:e2e`、`check:safety` | 已通過 |
+| Rules、資料層 | `npm run test:rules`、`test:data` | 已通過 348/348（PR #8 修正後的 Rules）、47/47；M3 沒有修改 Rules 與資料層 |
+| lint、建置、安全檢查 | `npm run lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
 | Google 彈出視窗的實際流程 | — | **未執行**（需要 `apis.google.com`；只經人工檢視程式） |
 | 螢幕報讀、`prefers-reduced-motion` | — | 只經人工檢視（沒有動畫；`aria-live`、標題焦點） |
 | 正式環境 | — | 未執行（Q-09 之後） |
+
+### allowlist upsert 修正（`claude/allowlist-upsert-rules`，2026-12-01，本機 Node 22＋Firestore Emulator v1.22.0／firebase-tools 15.37.0）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| Rules 測試（修正後） | `npm run test:rules` | 已通過 348/348（既有 308＋新增 40：`upsert.test.js` 36、`emulator-ternary.test.js` 3、`upsert-all.test.js` 1） |
+| 新測試在修正前的 Rules（`main` `86009e4`） | 同上，只跑 `upsert.test.js`、`upsert-all.test.js` | 37/37 失敗（全部逾時；探測 30/388 逾時，全在 allowlist）——證明測試能抓到缺陷 |
+| 全集合 upsert 探測 | `upsert-all.test.js`（4 個身分 × 28 個路徑 × 3 種內容＋13 種收據命令） | 修正前兩次執行 31／30 筆逾時（共 388 筆，全部在 allowlist；逾時判定 2.5 秒，邊界案例有 1 筆差異）；修正後 0/388 |
+| 最小規則重現 | `emulator-ternary.test.js` | 三元寫法逾時、改寫後正確拒絕與允許 |
+| 單元測試、lint、安全檢查 | `npm run test:unit`、`npm run lint`、`npm run check:safety` | 已通過（合併 `main` `04d4a22` 後重跑：Rules 348/348、單元 159/159〔含 PR #7 新增 1 項〕、lint、安全檢查） |
+| 正式環境是否有相同缺陷 | — | 未執行（Q-09 之後） |
+
+### M2 合併後測試維護：變異 M3 回歸測試（`claude/eager-maxwell-clgyky`，2026-12-01，本機 Node 22＋Firestore Emulator）
+
+PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`docs/reviews/PR4-review-4.md` 變異 M3 存活）的回歸測試。只新增測試，沒有改正式程式。
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 159/159（新增 `test/unit/review-pr4-r3.test.js`「REV-013-R4 M3」1 項） |
+| 資料層整合測試 | `npm run test:data` | 已通過 47/47 |
+| 變異 M3（移除防護） | 手動移除 `web/src/data/submit.js` 該行後執行該檔 | 新測試失敗 1 項（回 `forbidden`），其餘 24 項通過；還原後 25/25 通過 |
+| Emulator 重現 | — | 未執行（無法注入「提交回 unavailable、伺服器未套用」；只有 mock 證據） |
 
 ### M2（`claude/m2-data-layer`，第 4 輪 REV-013-R4 修正後，2026-12-01，本機 Node 22＋Firestore Emulator；firebase 13.4.0／@firebase/firestore 4.20.0）
 
@@ -334,3 +358,8 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | 負責人 → Claude | PR #4 合併；D-43 登入保留方式（常用裝置勾選）；D-44 重複匯入以學號比對、無學號逐筆確認；建議 W1-A 後先做正式環境演練 |
 | 2026-12-01 | 負責人 → Claude Code | PR #5 合併（`main` `86009e4`）；開始 M3（`claude/m3-auth`） |
 | 2026-12-01 | Claude Code | M3 登入與帳號完成：A1–A4、帳號列、E1–E3、P4；D-43 登入保留方式；REV-021、REV-013-R3 Gate；SPEC §5 第 1、2、12、13、15 項（另含第 10、11 項）；ARCHITECTURE A1.10（§6.3）；PR #6（L3），CI run 46590117283 三個 job 通過，等待獨立審查 |
+| 2026-12-01 | Claude Code | M2 合併後測試維護：新增變異 M3 回歸測試（前 4 次 callback 唯讀驗證失敗、第 5 次提交結果不明、SDK 不再重試，之後未傳 `afterUnknown` 重送被拒＝`UNKNOWN_FORBIDDEN`）；移除防護時回 `FORBIDDEN`；不改正式程式；L1 |
+| 2026-12-01 | 負責人 → Claude Code | 調查 M3 發現的 allowlist upsert 在 Emulator 無限重試 |
+| 2026-12-01 | Claude Code | 確認為 Emulator 缺陷（三元分支內的相依 get），與 `resource == null` 無關；allowlist update 改寫為 `&&`／`||`，行為不變；新增 upsert Rules 測試 40 項（`claude/allowlist-upsert-rules`，L3）；等待獨立深度審查 |
+| 2026-12-01 | Claude Code | PR #7 合併後，`claude/allowlist-upsert-rules`（PR #8）合併最新 `main` `04d4a22`；解決 HANDOFF 衝突（兩邊的測試結果與交接紀錄都保留）；`firestore.rules` 修正內容不變；重跑 Rules 348/348、單元 159/159、lint、安全檢查通過 |
+| 2026-12-01 | Claude Code | PR #7、#8 合併後，`claude/m3-auth`（PR #6）合併最新 `main` `83d3196`；解決 HANDOFF 衝突（各 PR 的狀態、測試結果與交接紀錄都保留；M3 發現的 allowlist 風險標示已由 PR #8 處理）；ARCHITECTURE 無衝突；在 PR #8 修正後的 Rules 上重跑：單元 191、Rules 348、資料層 47、E2E 45、兩種建置檢查、lint、安全檢查全部通過 |

@@ -82,8 +82,8 @@ export function installTestHooks() {
         readOtherClass: await attempt(() => getDocFromServer(doc(db, 'workspaces/WS-SC01/classes/CLASS-606-SC01'))),
         writeOtherClass: await attempt(() => setDoc(doc(db, 'workspaces/WS-SC01/classes/CLASS-606-SC01'), { name: 'x' })),
         // 自己開通：以「先讀後寫」的交易建立（exists: false 前提＝只評估 create 規則）。
-        // 註：不帶前提的 setDoc 會讓 Emulator 同時評估 update 規則，Emulator 在 allowlist 的 update 規則
-        // （三元運算子）內部錯誤而一直重試（見 PR 說明），所以這裡不用 setDoc。
+        // 註：不帶前提的 setDoc（upsert）曾讓 Emulator 在 allowlist 的 update 規則內部錯誤而一直重試；
+        // PR #8 已改寫該規則並以 test/rules/upsert*.test.js 涵蓋 upsert。這裡只探測「建立」。
         createOwnAllowlist: await attempt(() => createDoc(db, `allowlist/${email}`, { email, status: 'active', platformAdmin: false })),
         createOwnPrincipal: await attempt(() => createDoc(db, `principals/${uid}`, { uid, email, status: 'active', homeWorkspaceId: `ws_${uid}` })),
         createOwnWorkspace: await attempt(() => createDoc(db, `workspaces/ws_${uid}`, { ownerUid: uid, type: 'personal' })),
