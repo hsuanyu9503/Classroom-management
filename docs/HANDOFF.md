@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）與 D-33～D-35 文件（PR #3）已合併（`main` `8e4e008`）；**M1** 在 `claude/m1-rules`（PR #2）。ChatGPT 獨立審查第 1 輪 REQUEST CHANGES（REV-001～008），已逐條修正（`docs/reviews/PR2-review-1.md`），**等待複驗**；合併前仍需負責人正式確認 D-38。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）與 D-33～D-35 文件（PR #3）已合併（`main` `8e4e008`）；**M1** 在 `claude/m1-rules`（PR #2）。ChatGPT 獨立審查第 1 輪 REQUEST CHANGES（REV-001～008），已逐條修正（`docs/reviews/PR2-review-1.md`）；D-38 已由負責人正式確認；**已送 ChatGPT 複驗**。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -13,7 +13,7 @@
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
-- 下一步：PR #2 送 ChatGPT 複驗 → 負責人確認 D-38、合併 → M2 資料存取層（須依 ARCHITECTURE §6.1 的 intent 契約實作 `OPERATION_REUSE_MISMATCH`）。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
+- 下一步：ChatGPT 複驗結果 → 所有阻擋性問題關閉後由負責人合併 → M2 資料存取層（須依 ARCHITECTURE §6.1 的 intent 契約實作 `OPERATION_REUSE_MISMATCH`）。Q-18（課堂工具）、Q-06（其他舊功能）邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -73,7 +73,7 @@
 | D-40 | **名冊每批 4 人＋雙向驗證**（REV-001）：收據逐筆核對在籍、在籍核對學生；批次大小依 Rules 實測（5 人超過運算式上限） | ARCHITECTURE §6.1 |
 | D-41 | **課表與調課每格／每筆一份文件**（REV-003）：`timetables/{termId}/slots/{星期-節次}`、`timetableChanges/{date}/periods/{節次}`；Rules 完整檢查，同一節次唯一 | ARCHITECTURE §4.1.3 |
 | D-42 | **上課日曆 `calendar/{year}` 延後**：M4 實作 S3 前先提出資料格式與 Rules 方案給負責人確認；M1 Rules 預設拒絕 | SPEC §4.4 |
-| D-38 | **撤銷白名單時不能撤銷其他平台管理者**；平台管理者以 `platformAdmins/{uid}`＋白名單 `platformAdmin: true` 兩者同時成立認定，只能由本機管理程式設定（網頁也不能重新加入已撤銷的平台管理者）。**審查者原則同意，待負責人正式確認** | ARCHITECTURE §4.1、§5.2 |
+| D-38 | **撤銷白名單時不能撤銷其他平台管理者**；平台管理者以 `platformAdmins/{uid}`＋白名單 `platformAdmin: true` 兩者同時成立認定，只能由本機管理程式設定（網頁也不能重新加入已撤銷的平台管理者）。**負責人 2026-12-01 正式確認**（含第一次登入不能先讀收據的例外，D-37） | ARCHITECTURE §4.1、§5.2 |
 | D-10 | **部署模式 A、B 都支援，外校優先 B**：負責人與同校同事共用負責人的專案（A）；外校朋友各自建立 Firebase 專案自架（B） | ARCHITECTURE §10 |
 
 ### 3.2 待討論（負責人指定，近期討論）
@@ -215,3 +215,4 @@ W1-B（作業）在 W1-A 完成後接續：M7 Rules＋資料層、M8 日曆與�
 | 2026-11-30 | ChatGPT → 負責人 → Claude Code | PR #2 獨立審查第 1 輪（Reviewed Head `45e2cac`）：REQUEST CHANGES，REV-001～008 |
 | 2026-11-30 | 負責人 → Claude Code | D-39 能力疊加、D-40 名冊 4 人批次、D-41 課表每格／每筆一份文件、D-42 日曆延後 |
 | 2026-11-30 | Claude Code | REV-001～008 逐條修正（`docs/reviews/PR2-review-1.md`）；Rules 測試 308 項；ARCHITECTURE A1.4；等待複驗 |
+| 2026-12-01 | 負責人 → Claude Code | 正式確認 D-38（白名單 `platformAdmin` 雙重標記）與第一次登入的收據例外；PR #2 送 ChatGPT 複驗 |
