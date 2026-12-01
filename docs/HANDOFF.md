@@ -216,10 +216,10 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 項目 | 命令 | 結果 |
 |---|---|---|
 | Rules 測試（修正後） | `npm run test:rules` | 已通過 348/348（既有 308＋新增 40：`upsert.test.js` 36、`emulator-ternary.test.js` 3、`upsert-all.test.js` 1） |
-| 新測試在修正前的 Rules（`main` `86009e4`） | 同上，只跑 `upsert*.test.js` | 失敗（重現逾時）；見 PR 說明 |
-| 全集合 upsert 探測 | `upsert-all.test.js`（4 個身分 × 28 個路徑 × 3 種內容＋13 種收據命令） | 修正前 31/388 逾時（全部在 allowlist）；修正後 0/388 |
+| 新測試在修正前的 Rules（`main` `86009e4`） | 同上，只跑 `upsert.test.js`、`upsert-all.test.js` | 37/37 失敗（全部逾時；探測 30/388 逾時，全在 allowlist）——證明測試能抓到缺陷 |
+| 全集合 upsert 探測 | `upsert-all.test.js`（4 個身分 × 28 個路徑 × 3 種內容＋13 種收據命令） | 修正前兩次執行 31／30 筆逾時（共 388 筆，全部在 allowlist；逾時判定 2.5 秒，邊界案例有 1 筆差異）；修正後 0/388 |
 | 最小規則重現 | `emulator-ternary.test.js` | 三元寫法逾時、改寫後正確拒絕與允許 |
-| 單元測試、lint | `npm run test:unit`、`npm run lint` | 見 PR 說明 |
+| 單元測試、lint、安全檢查 | `npm run test:unit`、`npx eslint test/rules`、`npm run check:safety` | 已通過（單元 158/158） |
 | 正式環境是否有相同缺陷 | — | 未執行（Q-09 之後） |
 
 ### M2（`claude/m2-data-layer`，第 4 輪 REV-013-R4 修正後，2026-12-01，本機 Node 22＋Firestore Emulator；firebase 13.4.0／@firebase/firestore 4.20.0）
