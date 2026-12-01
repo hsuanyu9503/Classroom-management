@@ -8,7 +8,19 @@ export function isTs(v) {
 }
 
 function isPlainObject(v) {
-  return v !== null && typeof v === 'object' && !Array.isArray(v) && typeof v.isEqual !== 'function';
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Firestore Timestamp（或相同介面的值物件）：不可變的值型別（seconds、nanoseconds 唯讀），可以共用原物件。
+ * 以介面判斷，values.js 不依賴 Firebase SDK。
+ */
+export function isTimestampLike(v) {
+  return v !== null && typeof v === 'object'
+    && typeof v.seconds === 'number' && typeof v.nanoseconds === 'number'
+    && typeof v.toMillis === 'function' && typeof v.isEqual === 'function';
 }
 
 /** 深度比較；Firestore Timestamp 等有 isEqual 的物件用 isEqual */
@@ -57,12 +69,21 @@ export function deepFreeze(value, seen = new WeakSet()) {
   return value;
 }
 
-/** 深複製：map 與 list 逐層複製；其他物件（例如 Firestore Timestamp）保留原物件 */
+/**
+ * 深複製（REV-015-R2 契約）。支援的型別：
+ *   - 基本型別、null、undefined：原值；
+ *   - 普通物件（prototype 為 Object.prototype 或 null）與陣列：逐層複製；
+ *   - TS 佔位符：保留原物件（以身分辨識）；
+ *   - Timestamp（isTimestampLike）：保留原物件（不可變的值型別，共用是安全的；deepFreeze 會再凍結它）。
+ * 其他物件（Date、Map、Set、一般類別等）：**拒絕**（丟出 TypeError），不宣稱已與呼叫者隔離。
+ */
 export function deepCopy(value) {
+  if (value === null || typeof value !== 'object') return value;
   if (isTs(value)) return value; // 佔位符以身分辨識，不能複製
   if (Array.isArray(value)) return value.map(deepCopy);
   if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, deepCopy(v)]));
-  return value;
+  if (isTimestampLike(value)) return value;
+  throw new TypeError(`不支援的物件型別：${value.constructor?.name ?? typeof value}（只支援普通物件、陣列、Timestamp）`);
 }
 
 /** 與呼叫者隔離、深度凍結的副本（REV-015：計畫、命令、序列與操作狀態） */

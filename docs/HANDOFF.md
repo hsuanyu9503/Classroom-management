@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0、D-33～D-35 文件、M1 已在 `main` `40ff0bb`。**M2** 資料存取層在 `claude/m2-data-layer`（PR #4）：ChatGPT 獨立審查第 1 輪 REQUEST CHANGES（REV-013～021），已逐條修正（`docs/reviews/PR4-review-1.md`），**等待複驗**。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0、D-33～D-35 文件、M1 已在 `main` `40ff0bb`。**M2** 資料存取層在 `claude/m2-data-layer`（PR #4）：獨立審查第 1 輪（REV-013～021）已修正；第 2 輪複驗關閉 REV-014、017、019，要求 REV-013-R2、015-R2、016-R2、018-R2，已修正（`docs/reviews/PR4-review-2.md`），**等待下一輪複驗**。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -183,6 +183,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 ## 6. 從先前專案帶過來的已知限制與風險
 
 - **Emulator 不等於正式環境**：Emulator 的 Firestore 交易用鎖（約 2 秒逾時），正式環境是樂觀並行；衝突與競爭的行為要在正式專案另外驗證（Q-09 之後）。
+- **「確定未提交」依賴 operationId 不離開分頁**（PR #4 第 2 輪）：被拒後只有「這個 operationId 只有這一次嘗試」才判定確定未提交。若日後讓凍結操作跨分頁或持久化，必須重新設計（ARCHITECTURE §6.2）。M3 登出時呼叫 `resetAttemptRegistry()`。
 - **Emulator 交易競爭回 permission-denied**（M2 實測）：兩個分頁同時送出時，後送出的一方在 Emulator 得到 permission-denied（正式環境應為 aborted）。資料層以「再讀一次目標版本」判斷為衝突（ARCHITECTURE §6.2）；正式環境的行為須另外驗證（Q-09）。
 - **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後再讀同一文件仍被拒，新實例才正確。M2／M3 要處理，並在正式環境確認。
 - **Rules 無法檢查的部分**：同一班座號與**既有**名冊不重複（同一批內已檢查），由 M5 網頁端檢查；只影響主人自己的資料。
@@ -199,14 +200,14 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
-### M2（`claude/m2-data-layer`，獨立審查第 1 輪修正後，2026-12-01，本機 Node 22＋Firestore Emulator）
+### M2（`claude/m2-data-layer`，第 2 輪複驗修正後，2026-12-01，本機 Node 22＋Firestore Emulator）
 
 | 項目 | 命令 | 結果 |
 |---|---|---|
-| 單元測試 | `npm run test:unit` | 已通過 121/121（資料層 97 項，含審查反例 23 項、伺服器讀取 6 項） |
-| 資料層整合測試 | `npm run test:data` | 已通過 36/36（含審查反例 13 項）；連跑 3 次穩定 |
-| 審查反例（修正前） | 於 Reviewed Head `84a5f9c` 的程式上執行 | 單元 20／23、Emulator 9／13 成功重現（`docs/reviews/PR4-review-1.md`） |
-| 突變測試（手動腳本） | 逐一移除 15 條防線 | 15/15 被抓到（第一次 3 條未被抓到，補 ESLint 規則與 module mock 測試後抓到）；只經人工檢視 |
+| 單元測試 | `npm run test:unit` | 已通過 134/134（含第 1 輪反例 23 項、第 2 輪反例 13 項、伺服器讀取 6 項） |
+| 資料層整合測試 | `npm run test:data` | 已通過 44/44（含第 1 輪反例 13 項、第 2 輪時序反例 8 項）；連跑 3 次穩定 |
+| 第 2 輪反例（修正前） | Reviewed Head `66ddc9e`（Emulator 時序反例另加一行注入點） | 單元 8／13、Emulator 3／8 成功重現（`docs/reviews/PR4-review-2.md`） |
+| 突變測試（手動腳本） | 第 1 輪 15 條、第 2 輪 8 條 | 第 1 輪 15/15；第 2 輪 7/8（M2 一致讀取為第二道防線，理由見審查回覆）；只經人工檢視 |
 | Rules 測試 | `npm run test:rules` | 已通過 308/308（Rules 未修改） |
 | E2E | `npm run test:e2e` | 已通過 6/6（沒有介面變更） |
 | 建置、`check:bundle`、lint、安全檢查 | — | 已通過 |
@@ -284,3 +285,5 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | Claude Code | M2 資料存取層（`claude/m2-data-layer`，L3）：受控寫入、收據查詢、錯誤對應、測試注入點、凍結操作、名冊分批與多格課表的資料層；ARCHITECTURE A1.5 §6.2；等待獨立深度審查 |
 | 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 獨立審查第 1 輪（Reviewed Head `84a5f9c`）：REQUEST CHANGES，REV-013～019＋後續 Gate REV-020、021 |
 | 2026-12-01 | Claude Code | REV-013～019 逐條修正（被拒後先查收據、確認讀取只用伺服器、不可變的計畫與狀態、執行鎖、階段式結果、bootstrap 查詢）；REV-020、021 列入 §4.1 Gate；ARCHITECTURE A1.6；等待複驗 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 2 輪複驗（Reviewed Head `66ddc9e`）：REV-014、017、019 CLOSED；REV-013-R2、015-R2、016-R2、018-R2 待修正 |
+| 2026-12-01 | Claude Code | 第 2 輪修正：被拒後以「唯一嘗試」判定確定未提交並一致讀取收據與版本、planSlotEdits 不可變與非普通物件契約、序列執行鎖、query 例外不視為不存在；ARCHITECTURE A1.7；等待複驗 |

@@ -76,12 +76,25 @@ export function createSequence(steps, { freeze, submit, query, stopOnFailure }) 
     return true;
   }
 
+  // query 丟出例外：不論錯誤碼為何，都不是「伺服器確認不存在」（REV-018-R2）
+  const safeQuery = async (cmd) => {
+    try {
+      return await query(cmd);
+    } catch (err) {
+      const c = classifyError(err, { afterUnknown: true });
+      return {
+        status: c.status === SubmitStatus.UNKNOWN_FORBIDDEN ? SubmitStatus.UNKNOWN_FORBIDDEN : SubmitStatus.UNKNOWN,
+        quota: c.quota, code: 'query-failed', cause: c.code,
+      };
+    }
+  };
+
   async function runStep(s, { resendUnconfirmed }) {
     if (s.status === StepStatus.COMPLETED) return true;
     if (FAILED.has(s.status)) return false;
 
     if (UNRESOLVED.has(s.status)) {
-      const q = await safely(() => query(s.command), true);
+      const q = await safeQuery(s.command);
       if (q.status === SubmitStatus.COMPLETED || q.status === SubmitStatus.MISMATCH) {
         record(s, 'query', q);
         return q.status === SubmitStatus.COMPLETED;
@@ -135,7 +148,11 @@ export function createSequence(steps, { freeze, submit, query, stopOnFailure }) 
     run(options = {}) {
       if (!running) {
         const opts = { resendUnconfirmed: options.resendUnconfirmed === true };
-        running = runAll(opts).finally(() => { running = null; });
+        // 先建立執行鎖，再於下一個 microtask 執行（REV-016-R2）：freeze／submit／query 同步重入都拿到同一個 promise
+        running = (async () => {
+          await null;
+          return runAll(opts);
+        })().finally(() => { running = null; });
       }
       return running;
     },

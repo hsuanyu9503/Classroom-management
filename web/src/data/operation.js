@@ -62,6 +62,8 @@ export function createOperation(cmd, { submit, query, onListenerError = () => {}
         result = await io();
       } catch (err) {
         result = classifyError(err, { afterUnknown: state.everUnknown || phase === OperationPhase.QUERYING });
+        // query 丟出例外不是「伺服器確認不存在」（REV-018-R2）
+        if (phase === OperationPhase.QUERYING) result = { ...result, code: 'query-failed', cause: result.code };
       }
       return finish(result);
     })().finally(() => { inFlight = null; });
