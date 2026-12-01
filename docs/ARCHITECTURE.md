@@ -2,6 +2,7 @@
 
 > 版本：A1.3（草案）　｜　更新：2026-11-30
 > A1.8：PR #4 第 3 輪（REV-013-R3）：SDK 內部重試與提交階段納入判定、版本衝突經 SDK 提交驗證後才結案、嘗試紀錄的退役規則。
+> A1.13：M3 合併（PR #6，`8430cf6`）後的文件收尾：D-45～D-52 負責人決策、SDK heartbeat IndexedDB 例外（D-51）、Firebase Auth 跨分頁登出剩餘風險（D-52）。
 > A1.12：PR #6 第 2 輪複驗（REV-023-R2、REV-024-R2、REV-030-R2）：舊實例結束失敗時不啟用下一個帳號、保留操作的退役納入收尾鎖、登出意圖綁定原帳號、重試只重試 Auth 登出、收尾中的操作算 pending（§6.3）。
 > A1.11：PR #6 第 1 輪審查（REV-022～032）：立即隔離與安全收尾分開、操作綁定工作階段、登出失敗、權限撤銷時清除、A4 失敗復原、重新整理後的說明、測試建置只能用 demo-、登入保存方式順序（§6.3）。
 > A1.10：M3 登入與帳號（§6.3）：登入保留方式（D-43）、每個登入工作階段一個 Firestore 實例、登出／重新登入／換帳號的生命週期（REV-013-R3）、測試建置與正式建置分開（REV-021）。
@@ -60,6 +61,7 @@
 
 - **每個班只屬於建班者一人，不與其他老師共用**（D-33）。老師之間的資料交換只透過「匯出→匯入」的快照（交接包，§4.1.4，規則討論中 Q-21），不即時連動。
 - Firestore 離線快取**關閉**（預設 memory cache），瀏覽器不保存學生資料。
+- 瀏覽器本地儲存只允許：Firebase Auth 的登入憑證（D-43：localStorage 或 sessionStorage）、重新整理提示的布林值（`history.state`，D-50），以及 Firebase SDK 自行建立的 heartbeat IndexedDB（只含 SDK agent 與使用統計日期；**D-51 例外只限 heartbeat**，不允許 Firestore 持久化快取、IndexedDB 的 Auth 保存或其他未審查的本地儲存）。
 - 所有讀取都經 Rules；永遠不開放 client 讀取：他人的任何資料、`operationReceipts`（他人）、`events`、`auditLog`。
 
 ## 4. 資料模型
@@ -350,7 +352,8 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **sessionStorage 的限制**：瀏覽器的「還原分頁」、複製分頁或由本站開啟的新分頁可能複製 sessionStorage（沿用登入）；共用電腦仍應登出。
 - **測試建置與正式建置**（REV-021、REV-028）：開發伺服器與測試建置（`DEV` 或 `MODE === 'e2e'`，`mustUseDemo`）只接受 demo- Emulator 設定；`installTestHooks(config)` 安裝前再次確認。`main.js` 只在 `import.meta.env.MODE === 'e2e'` 時動態匯入 `testing/e2e-hooks.js`；正式建置中這個條件是常數 false，整段與注入模組都不打包。`check:bundle` 檢查正式建置 `dist/` 不含注入標記、`__cmTest`、注入模組；`check:bundle:e2e` 檢查測試建置 `dist-e2e/` 含注入模組。E2E 另以正式建置（`vite preview`）確認頁面上沒有 `__cmTest`、載入的程式不含標記；並以**實際的測試建置產物** `dist-e2e/`（Playwright 專案 `e2e-dist`）完成回應遺失與額度用完，且虛構的非 demo- 設定被拒、沒有任何連到非本機的請求。
 - **E2E 的登入**：Auth Emulator 的 Google 彈出視窗需要載入 `apis.google.com` 的程式，E2E 不依賴外部網站，因此**測試建置**以模擬的 Google 憑證（`signInWithCredential`）取代彈出視窗；登入保留方式仍走同一個 `applyPersistence`。登入失敗（取消、彈窗被擋、網路錯誤）以 Firebase Auth 的錯誤碼注入。**正式的彈出視窗流程沒有自動化測試**。
-- **瀏覽器 storage**：只有 Firebase Auth 的登入憑證（`firebase:authUser:*`，sessionStorage 或 localStorage）。另外 Firebase SDK（`@firebase/app`）會自行建立 IndexedDB `firebase-heartbeat-database`，內容只有「上次送出使用統計的日期」（E2E 讀出全部內容確認沒有帳號或資料）。
+- **瀏覽器 storage**：只有 Firebase Auth 的登入憑證（`firebase:authUser:*`，sessionStorage 或 localStorage）。另外 Firebase SDK（`@firebase/app`）會自行建立 IndexedDB `firebase-heartbeat-database`，內容只有 SDK agent 與使用統計日期（E2E 讀出全部內容確認沒有帳號或資料）；負責人接受為例外（D-51，只限 heartbeat；資料處理說明 Q-14 待辦）。
+- **剩餘風險：跨分頁登出**（D-52，負責人接受）：Firebase Auth 的登出作用於整個瀏覽器，沒有原子性的「只登出某個 uid」API。網頁在呼叫 `signOut` 前核對登出意圖（原 uid 與世代）與 `currentUser`，但 SDK 內部仍可能有無法完全消除的跨分頁競爭；主要影響是另一個分頁新登入的帳號可能需要重新登入。**不允許因此放寬帳號隔離**；列入正式環境演練清單。
 
 ## 7. 技術選擇
 

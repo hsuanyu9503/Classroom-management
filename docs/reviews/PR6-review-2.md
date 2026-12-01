@@ -34,11 +34,11 @@ REV-024-R2-B #3 第一次寫成呼叫不存在的注入點，結果是空泛的�
 - 第 6 項（延遲 query）的失敗是測試本身的斷言錯誤：查詢中卡片的 `data-status` 仍是 `unknown`，已改為檢查 `data-tone`。它是回歸防護，不是反例；對應的 mock 在修正前也通過。
 
 ```text
-✘  2 [e2e-build] › test/e2e/review-pr6-r2.spec.js:14:1 › REV-023-R2-A：舊實例結束失敗 → 不啟用新帳號、維持遮蔽；再試一�
-✘  1 [e2e-build] › test/e2e/review-pr6-r2.spec.js:28:1 › REV-024-R2-A：重新登入時登出失敗兩次再成功 → 同一個帳號登入後�
+✘  2 [e2e-build] › test/e2e/review-pr6-r2.spec.js:14:1 › REV-023-R2-A：舊實例結束失敗 → 不啟用新帳號、維持遮蔽；再試一
+✘  1 [e2e-build] › test/e2e/review-pr6-r2.spec.js:28:1 › REV-024-R2-A：重新登入時登出失敗兩次再成功 → 同一個帳號登入後
 ✘  3 [e2e-build] › test/e2e/review-pr6-r2.spec.js:55:1 › REV-024-R2-B：A 確認登出、收尾期間另一分頁登入 B → 不把 B 登出，
 ✘  4 [e2e-build] › test/e2e/review-pr6-r2.spec.js:70:1 › REV-024-R2-B：登出失敗後另一分頁登入 B → 切換到 B；不顯示登出失
-✘  6 [e2e-build] › test/e2e/review-pr6-r2.spec.js:99:1 › 延遲 query：查詢中另一分頁登入 B → 立即遮蔽；查詢結束後才啟�
+✘  6 [e2e-build] › test/e2e/review-pr6-r2.spec.js:99:1 › 延遲 query：查詢中另一分頁登入 B → 立即遮蔽；查詢結束後才啟
 ✘  5 [e2e-build] › test/e2e/review-pr6-r2.spec.js:82:1 › REV-030-R2：收尾卡住（送出未回應）時重新整理 → 保留「先前送出
 6 failed
 ```
