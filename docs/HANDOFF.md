@@ -14,7 +14,7 @@
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
-- 下一步：**D-42 上課日曆資料格式**（`docs/decisions/D-42-calendar.md`，待負責人確認；確認前不開始 M4）→ M4 → M5（重複匯入依 D-44）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
+- 下一步：**M4**（D-42 已確認，依 `docs/decisions/D-42-calendar.md`；須通過 §4.1 REV-011、REV-012 Gate） → M5（重複匯入依 D-44）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -73,7 +73,7 @@
 | D-39 | **平台管理者能力疊加**（REV-006）：管理者帳號也是一般老師，可在自己的空間建班；D-06 指「看不到別人的班級資料」 | ARCHITECTURE §5.1 |
 | D-40 | **名冊每批 4 人＋雙向驗證**（REV-001）：收據逐筆核對在籍、在籍核對學生；批次大小依 Rules 實測（5 人超過運算式上限） | ARCHITECTURE §6.1 |
 | D-41 | **課表與調課每格／每筆一份文件**（REV-003）：`timetables/{termId}/slots/{星期-節次}`、`timetableChanges/{date}/periods/{節次}`；Rules 完整檢查，同一節次唯一 | ARCHITECTURE §4.1.3 |
-| D-42 | **上課日曆 `calendar/{year}` 延後**：M4 實作 S3 前先提出資料格式與 Rules 方案給負責人確認；M1 Rules 預設拒絕 | SPEC §4.4 |
+| D-42 | **上課日曆資料格式**（負責人 2026-12-01 確認，D42-Q1～Q7 全部依建議；`docs/decisions/D-42-calendar.md`）：`settings/terms`（學期起訖，一份；每次只變一個 `termId`）＋`calendarDays/{YYYY-MM-DD}`（只存例外日：`holiday`／`no-school`／`makeup`＋`makeupWeekday`／`event`；撤回＝`removed`），不使用 `calendar/{year}`（保留預設拒絕）。國定假日以內建靜態清單預覽確認後逐筆建立；假日當天的調課 `add` 不生效並標示（改用補課日）；W1 不支援半天或指定節次停課；「今天」固定 `Asia/Taipei`；學期由老師確認建議值、不得重疊、≤ 200 天；修改已有紀錄的日期不改寫、只提醒。新命令 `term.set`、`calendarDay.set` 套用受控寫入樣板 | SPEC §4.1 S3、§4.4；ARCHITECTURE §4、§4.1.3 |
 | D-38 | **撤銷白名單時不能撤銷其他平台管理者**；平台管理者以 `platformAdmins/{uid}`＋白名單 `platformAdmin: true` 兩者同時成立認定，只能由本機管理程式設定（網頁也不能重新加入已撤銷的平台管理者）。**負責人 2026-12-01 正式確認**（含第一次登入不能先讀收據的例外，D-37） | ARCHITECTURE §4.1、§5.2 |
 | D-43 | **登入保留方式**（Q-04）：登入頁提供「這是我的常用裝置」勾選框，**預設不勾**。勾選＝登入保存在瀏覽器（`browserLocalPersistence`）；未勾選＝關閉分頁即登出（`browserSessionPersistence`）。不另做閒置登出 | SPEC §4.2 第 2 點 |
 | D-44 | **重複匯入的辨識**（REV-020）：來源有**學號**時以學號比對（同學號＝同一位學生）；沒有學號時，座號或姓名相同的人**逐筆列出，由老師選「同一人／不同人」**，不自動推定。學生需新增選填欄位 `studentNumber`（學號），M5 須同步修改 Rules 與資料層 | ARCHITECTURE §4.1、HANDOFF REV-020 |
@@ -148,11 +148,11 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **驗收**：E2E 以測試注入點分別讓第 N 批「回應遺失」「版本衝突」「無權限」，結果都符合上述規則；完成後名冊與來源一致、沒有重複學生（SPEC §5 第 5 項）。
 
 **REV-011｜M4：課表與調課的解析**
-- **跨學期課表參照**：某一天使用該日期所屬學期的 `timetables/{termId}`。學期起訖的來源隨 D-42 日曆格式一起定義；定義前不得以「目前學期」硬編碼。
+- **跨學期課表參照**：某一天使用該日期所屬學期的 `timetables/{termId}`。學期起訖取自 `settings/terms`（D-42）；不得以「目前學期」硬編碼。
 - **封存班級**：Rules 只在寫入時檢查班級未封存，所以既有格子可能指向後來封存的班。M4 須定義並測試其顯示（標示已封存、不可進入點名），不得讓它從畫面消失而不說明。
 - **有效節次**：格子或調課的節次超過 `settings/schedule` 當天的節數時（例如節數改少），須標示，不得當成正常課程。
 - **調課撤回**：`status: removed` 後，當天實際課表回到學期課表；取消（`cancel`）與撤回須能區分。
-- **日曆與補課日**：D-42 格式經負責人確認後實作。假日不顯示課程；補課日依指定的星期顯示（SPEC §5 第 6 項）。
+- **日曆與補課日**：依 D-42（`calendarDays/{date}`；假日當天的調課 `add` 不生效並標示）。假日不顯示課程；補課日依指定的星期顯示（SPEC §5 第 6 項）。
 - **驗收**：上述每一項都有單元測試（實際課表解析）與 E2E。
 
 **REV-020｜M5：既有座號檢查與重複匯入辨識**（PR #4 審查第 1 輪）
@@ -382,3 +382,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-01 | ChatGPT → 負責人 | PR #6 第 3 輪最終審查（Final Reviewed Head `95b3e62`）：APPROVED，Code Review Merge Gate OPEN；REV-022～031、REV-023-R2、REV-024-R2、REV-030-R2、REV-031-R2 CLOSED，REV-032 ACCEPTED，REV-021 與 REV-013-R3（M3）PASS |
 | 2026-12-01 | 負責人 → Claude Code | 確認 C-1～C-7、R-01（正式編號 D-45～D-52）；授權合併 PR #6 |
 | 2026-12-01 | Claude Code | 合併前 Gate 全部通過（Head `95b3e62`、Base `83d3196`、CI run 46645848815、無新增 commit、無衝突、ruleset 符合、Rules 與 M2 核心未變）；以 merge commit 合併 PR #6＝`8430cf6`；`main` push CI run 46650012664 三個 job 通過（單元 225、Rules 348、資料層 47、E2E 74）；文件收尾（`claude/m3-closeout`）；提出 D-42 日曆資料格式（另一個 PR） |
+| 2026-12-01 | 負責人 → Claude Code | PR #9（M3 收尾）、PR #10（D-42 提案）合併（`main` `e27071d`）；D-42 確認：D42-Q1～Q7 全部依建議 |
+| 2026-12-01 | Claude Code | 記錄 D-42 決定（HANDOFF §3.1、決策文件 §11、ARCHITECTURE §4）；下一步 M4 |
