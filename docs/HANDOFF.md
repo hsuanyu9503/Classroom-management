@@ -13,6 +13,7 @@
 - W1-B 作業管理的規則已全部決定（D-12～D-22）。
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
+- **allowlist upsert 修正**（`claude/allowlist-upsert-rules`，L3，審查中）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - 下一步：**M3 登入與帳號**（須通過 §4.1 的 REV-021、REV-013-R3 Gate；登入保留方式依 D-43）→ M4（開工前先提出 D-42 日曆格式）→ M5（重複匯入依 D-44）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
@@ -191,6 +192,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 6. 從先前專案帶過來的已知限制與風險
 
+- **Emulator 三元運算子缺陷**（M3 PR #6 發現；cloud-firestore-emulator v1.22.0）：三元運算子的分支中，第一次出現「路徑依賴另一次 get 的 get」（例如 `opIn(actorHome())`）時，Emulator 丟出 `IllegalStateException: ternary operator predicate is always boolean`，SDK 無限重試而不回 `permission-denied`。與 `resource == null` 無關（一般 create、update 也會發生，見 `test/rules/emulator-ternary.test.js`）。全集合探測 388 種寫入只有 allowlist 的 update 規則受影響，已改寫為 `(P && A) || (status == 'revoked' && B)`，行為不變。**之後的 Rules 不要在三元運算子分支中第一次使用相依的 get**；`test/rules/upsert-all.test.js` 會抓到。正式環境是否有相同缺陷未知（Q-09 之後驗證）。
 - **Emulator 不等於正式環境**：Emulator 的 Firestore 交易用鎖（約 2 秒逾時），正式環境是樂觀並行；衝突與競爭的行為要在正式專案另外驗證（Q-09 之後）。
 - **「確定未提交」的判定**（PR #4 第 2、3 輪）：只採用「從未有 callback 走到提交」或「伺服器驗證收據不存在」兩種證據，且同一操作沒有其他嘗試在進行中。依賴兩項：operationId 不離開分頁（若日後讓凍結操作跨分頁或持久化，必須重新設計），以及「已結束的提交 RPC 不會延遲套用」的假設（ARCHITECTURE §6.2）。M3 的生命週期規則見 §4.1 REV-013-R3 Gate。
 - **Emulator 交易競爭回 permission-denied**（M2 實測）：兩個分頁同時送出時，後送出的一方在 Emulator 得到 permission-denied（正式環境應為 aborted）。資料層以「再讀一次目標版本」判斷為衝突（ARCHITECTURE §6.2）；正式環境的行為須另外驗證（Q-09）。
@@ -208,6 +210,17 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **Rules 是唯一防線**：沒有伺服器程式可以補救，Rules 測試的完整度直接決定安全性。
 
 ## 7. 測試結果
+
+### allowlist upsert 修正（`claude/allowlist-upsert-rules`，2026-12-01，本機 Node 22＋Firestore Emulator v1.22.0／firebase-tools 15.37.0）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| Rules 測試（修正後） | `npm run test:rules` | 已通過 348/348（既有 308＋新增 40：`upsert.test.js` 36、`emulator-ternary.test.js` 3、`upsert-all.test.js` 1） |
+| 新測試在修正前的 Rules（`main` `86009e4`） | 同上，只跑 `upsert*.test.js` | 失敗（重現逾時）；見 PR 說明 |
+| 全集合 upsert 探測 | `upsert-all.test.js`（4 個身分 × 28 個路徑 × 3 種內容＋13 種收據命令） | 修正前 31/388 逾時（全部在 allowlist）；修正後 0/388 |
+| 最小規則重現 | `emulator-ternary.test.js` | 三元寫法逾時、改寫後正確拒絕與允許 |
+| 單元測試、lint | `npm run test:unit`、`npm run lint` | 見 PR 說明 |
+| 正式環境是否有相同缺陷 | — | 未執行（Q-09 之後） |
 
 ### M2（`claude/m2-data-layer`，第 4 輪 REV-013-R4 修正後，2026-12-01，本機 Node 22＋Firestore Emulator；firebase 13.4.0／@firebase/firestore 4.20.0）
 
@@ -304,3 +317,5 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 4 輪（Reviewed Head `60b5e24`）：REV-013-R3 A／B／C PASS；只剩 REV-013-R4（驗證後其他嘗試完成、先前提交延遲套用） |
 | 2026-12-01 | Claude Code | REV-013-R4 修正：嘗試代數＋`mayHaveWritten`；收據不存在且版本仍允許時，有結果不明的提交就不結案；ARCHITECTURE A1.9；M3 Gate 補充未完成序列；等待最終複驗 |
 | 2026-12-01 | 負責人 → Claude | PR #4 合併；D-43 登入保留方式（常用裝置勾選）；D-44 重複匯入以學號比對、無學號逐筆確認；建議 W1-A 後先做正式環境演練 |
+| 2026-12-01 | 負責人 → Claude Code | 調查 M3 發現的 allowlist upsert 在 Emulator 無限重試 |
+| 2026-12-01 | Claude Code | 確認為 Emulator 缺陷（三元分支內的相依 get），與 `resource == null` 無關；allowlist update 改寫為 `&&`／`||`，行為不變；新增 upsert Rules 測試 40 項（`claude/allowlist-upsert-rules`，L3）；等待獨立深度審查 |

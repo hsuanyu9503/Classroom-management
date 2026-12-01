@@ -1,4 +1,7 @@
+// 全集合探測：對每個集合以不帶前提的 setDoc（upsert）送出不符合樣板的內容，
+// 每一筆都必須立即 permission-denied（不得逾時＝Emulator 內部錯誤後無限重試）。見 upsert.test.js。
 import { after, before, it } from 'node:test';
+import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { doc, setDoc } from 'firebase/firestore';
 import { USERS, dbAs, loadSeed, setupEnv } from './helpers.js';
@@ -31,12 +34,11 @@ for (const who of ['stranger', 'a17', 'sc01', 'admin']) {
   for (const p of paths) for (const [pn, f] of Object.entries(payloads)) cases.push([who, p, pn, f()]);
   for (const t of cmds) cases.push([who, `${W}/operationReceipts/${randomUUID()}`, `receipt:${t}`, { commandType: t, targetType: 'class', targetId: 'classes/CLASS-606-SC01', classId: 'CLASS-606-SC01', intent: {} }]);
 }
-it('probe', async () => {
+it('所有集合：不符合樣板的 upsert 一律 permission-denied（不逾時）', async () => {
   const hangs = [];
   for (const [who, p, pn, data] of cases) {
     const r = await withTimeout(setDoc(doc(dbAs(env, USERS[who]), p), data), 2500);
     if (r !== 'permission-denied') hangs.push(`${r} ${who} ${p} ${pn}`);
   }
-  console.log(`PROBE total=${cases.length} nonDenied=${hangs.length}`);
-  for (const h of hangs) console.log('PROBE', h);
+  assert.deepEqual(hangs, [], `${hangs.length}/${cases.length} 筆沒有回 permission-denied`);
 });
