@@ -324,7 +324,7 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 | `data/account.js` | 帳號確認 `checkAccess`（白名單 → principal）、`listClasses`、`readClass`（沒有權限＝不存在）；一律伺服器讀取 | 是 |
 | `app/session.js` | 登入工作階段的狀態與生命週期（登入、確認帳號、A4 建立個人空間、登出、重新登入、換帳號） | 否（注入） |
 | `ui/result-model.js`、`ui/result-card.js` | P4 送出結果元件（SPEC §4.3、DESIGN §4） | 否 |
-| `ui/app.js` | A1–A4、帳號列、E1–E3、班級清單與摘要（帳號隔離驗收用的最小版；C1 完整功能在 M4） | 否 |
+| `ui/app.js` | A1–A4、帳號列、E1–E3、路由；M4 起頁面內容由 `ui/pages.js` 提供（§6.4） | 否 |
 | `testing/e2e-hooks.js` | **只在測試建置**：注入點、模擬 Google 登入、記憶體快照、SDK 探測 | 是 |
 
 - **登入保留方式**（D-43）：`initializeAuth(app, { persistence: [browserLocalPersistence, browserSessionPersistence] })`（local 在前：SDK 只在啟動時選定的保存方式上監聽其他分頁的 storage 事件，`setPersistence` 不會移動監聽；session 在前時，之後勾選常用裝置登入的分頁收不到其他分頁的登出或換帳號）；每次登入前依勾選呼叫 `setPersistence`。不用 `getAuth`（預設 IndexedDB），ESLint 禁止 `getAuth`、`indexedDBLocalPersistence`。已核對 `@firebase/auth` 原始碼：`browserSessionPersistence` 沒有 `_shouldAllowMigration`，啟動時不會被搬到 localStorage。
@@ -356,6 +356,23 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **E2E 的登入**：Auth Emulator 的 Google 彈出視窗需要載入 `apis.google.com` 的程式，E2E 不依賴外部網站，因此**測試建置**以模擬的 Google 憑證（`signInWithCredential`）取代彈出視窗；登入保留方式仍走同一個 `applyPersistence`。登入失敗（取消、彈窗被擋、網路錯誤）以 Firebase Auth 的錯誤碼注入。**正式的彈出視窗流程沒有自動化測試**。
 - **瀏覽器 storage**：只有 Firebase Auth 的登入憑證（`firebase:authUser:*`，sessionStorage 或 localStorage）。另外 Firebase SDK（`@firebase/app`）會自行建立 IndexedDB `firebase-heartbeat-database`，內容只有 SDK agent 與使用統計日期（E2E 讀出全部內容確認沒有帳號或資料）；負責人接受為例外（D-51，只限 heartbeat；資料處理說明 Q-14 待辦）。
 - **剩餘風險：跨分頁登出**（D-52，負責人接受）：Firebase Auth 的登出作用於整個瀏覽器，沒有原子性的「只登出某個 uid」API。網頁在呼叫 `signOut` 前核對登出意圖（原 uid 與世代）與 `currentUser`，但 SDK 內部仍可能有無法完全消除的跨分頁競爭；主要影響是另一個分頁新登入的帳號可能需要重新登入。**不允許因此放寬帳號隔離**；列入正式環境演練清單。
+
+### 6.4 班級、課表與日曆（M4，`web/src/data/`、`web/src/ui/pages.js`）
+
+| 模組 | 內容 | 依賴 Firebase |
+|---|---|---|
+| `data/calendar.js` | 純函式：日期工具（台灣時間的「今天」、ISO 星期、閏年）、學期檢查 `termProblem`（格式、先後、200 天、名稱、重疊）、建議日期 `suggestTerm`、`resolveDay`（某一天的實際課表，§4.1.3 的順序）、`attendable`、`nextSchoolDay` | 否 |
+| `data/holidays.js` | 115 學年度國定假日的內建清單（**尚未與官方公告逐日核對**；老師預覽、勾選後才逐筆送出） | 否 |
+| `data/workspace.js` | 自己空間的伺服器讀取：班級、學期、節次、例外日（依月份範圍查詢）、某學期的格子、某一天的調課；平台管理者的白名單與 principals | 是 |
+| `data/commands.js` | 新增 `term.set`（`settings/terms` 一次只改一個學期）、`calendarDay.set`（撤回＝`status: removed`） | 否 |
+| `app/session.js` | `startOperation`（一般受控寫入）、`startSequence`（逐筆受控寫入序列） | 否（注入） |
+| `ui/pages.js`、`ui/sequence-card.js` | M1、C1～C3、S1～S3 頁面；序列的逐步結果元件 | 否 |
+
+- **一次只有一個未確認的送出**（SPEC §4.3 第 2 點）：`startOperation`／`startSequence` 在有送出中或需要處理（未確認、衝突、未獲允許）的操作時回 `{ blocked: 'pending' }`，畫面顯示「請先處理上一個送出結果」；已完成的結果在開始新的送出時移除。
+- **序列**（REV-012）：每一步是獨立的受控寫入（各自凍結 `operationId` 與 `expectedVersion`）。序列與一般操作使用相同的工作階段綁定（`uid`、`epoch`、`closed`）與 REV-013-R3 生命週期：同帳號重新登入保留並重新綁定、換帳號捨棄並退役、舊參照不能 I/O。整體狀態依序為：不一致 ＞ 結果尚未確認（含尚未送出）＞ 未獲允許 ＞ 衝突 ＞ 已完成，不會在有任何一步未完成時整體顯示成功。「查詢並續傳」只查詢結果未確認的步驟、只送出尚未送出的步驟；衝突的步驟不重送，重新讀取後由老師重新確認。
+- **課表與調課**：多格課表以 `planSlotEdits`（M2）比對伺服器最新內容後產生序列；調課每一節一筆，撤回＝`status: removed`。今天的課以 `resolveDay` 解析：只讀所屬學期的格子與當天的調課；封存或找不到的班級、超過當天節數、取消的課都保留顯示並標示，不可點名。
+- **頁面快取與重建**：頁面資料只在記憶體（`ui.cache`），送出結束、換帳號或權限變更時清空並重新讀取。頁面建立時記錄用到的讀取，**只有這些讀取完成時才重建畫面**；同一頁因讀取完成而重建時，沿用老師已經填、還沒送出的表單內容與焦點（只在畫面上；送出結束或工作階段改變後的重建不沿用，依重新讀取的結果顯示）。
+- **平台管理者**（D-38）：`checkAccess` 在白名單項目 `platformAdmin == true` 且 `platformAdmins/{uid}` 存在時回 `isAdmin`，只用來顯示「使用者名單」；權限由 Rules 決定，一般老師直接開網址＝無法存取，管理者讀寫其他老師的空間一律被拒。
 
 ## 7. 技術選擇
 
