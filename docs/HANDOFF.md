@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）、變異 M3 回歸測試（PR #7）、allowlist upsert 修正（PR #8）都已合併，`main` `83d3196`。**M3 登入與帳號**在 `claude/m3-auth`（PR #6，L3）：第 1 輪獨立審查 REV-022～032 已修正（`docs/reviews/PR6-review-1.md`），**等待複驗**；負責人確認事項 C-1～C-6 待回覆。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）、變異 M3 回歸測試（PR #7）、allowlist upsert 修正（PR #8）都已合併，`main` `83d3196`。**M3 登入與帳號**在 `claude/m3-auth`（PR #6，L3）：第 1 輪 REV-022、025～029 CLOSED、REV-032 已接受；第 2 輪剩餘的 REV-023-R2、024-R2、030-R2、031-R2 已修正（`docs/reviews/PR6-review-2.md`），**等待複驗**；負責人確認事項 C-1～C-6 待回覆。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -111,7 +111,7 @@
 | M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
 | M1 ✅ PR #2 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
 | M2 ✅ PR #4 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
-| M3 🔍 PR #6 第 1 輪修正、待複驗 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
+| M3 🔍 PR #6 第 2 輪修正、待複驗 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
 | M4 | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
 | M5 | 名冊與匯入（Excel／CSV／貼上） | L2 | 第 5 項；＋**§4.1 Gate：REV-010** |
 | M6 | E2E 全部＋四種尺寸截圖＋DESIGN §6 清單 | L2 | 全部；結果分「已通過／未執行／只經人工檢視」 |
@@ -199,6 +199,8 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **同一個 SDK 實例讀取被拒後不會自動恢復**（M1 Emulator 實測）：權限改變後再讀同一文件仍被拒，新實例才正確。M3 以「每個登入工作階段一個 Firestore 實例」處理（ARCHITECTURE §6.3）；同一工作階段中權限改變（例如白名單恢復）仍需重新登入，正式環境須另外確認。
 - **跨分頁的 Auth 同步**（PR #6 第 1 輪發現，已核對 SDK 原始碼）：SDK 只在啟動時選定的保存方式上監聽其他分頁的 storage 事件；`initializeAuth` 的保存方式順序必須是 local 在前（ARCHITECTURE §6.3）。改順序前，之後才勾選常用裝置登入的分頁收不到其他分頁的登出。
 - **前一個帳號的送出一直不結束**（PR #6 第 1 輪）：新帳號要等它結束才啟用；超過 10 秒畫面提示重新整理（重新整理後先前的結果無法自動確認）。
+- **舊實例結束失敗**（PR #6 第 2 輪）：不啟用下一個帳號，只能「再試一次」或重新整理頁面。
+- **登出是整個瀏覽器的**（PR #6 第 2 輪）：呼叫 `signOut` 前會確認 Auth 仍是原帳號；但在確認與送出之間極短的時間內另一個分頁登入，仍可能被登出（Firebase Auth 沒有只登出某個 uid 的 API）。
 - **A4 離線時不自動送出**：只有 mock 證據（E2E 無法在登入流程中精確切換離線）。
 - **Google 彈出視窗沒有自動化測試**（M3）：Auth Emulator 的彈出視窗需要 `apis.google.com`；E2E 在測試建置以模擬憑證登入，彈出視窗的實際流程（含彈窗被擋）只經人工檢視程式，須在正式環境演練時手動確認。
 - **Firebase SDK 的 IndexedDB `firebase-heartbeat-database`**（M3 實測）：`@firebase/app` 自行建立，只存使用統計的日期，沒有帳號或資料；CLAUDE.md 禁止的是學生資料，這個資料庫是否可接受請負責人確認。
@@ -217,13 +219,14 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
-### M3（`claude/m3-auth`，PR #6 第 1 輪審查修正後，2026-12-01，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+### M3（`claude/m3-auth`，PR #6 第 2 輪複驗修正後，2026-12-01，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
 
 | 項目 | 命令 | 結果 |
 |---|---|---|
-| 單元測試 | `npm run test:unit` | 已通過 213/213（第 1 輪新增 `review-pr6-r1.test.js` 17 項、`review-pr6-r1-config.test.js` 5 項） |
-| E2E | `npm run test:e2e`（emulators:exec＋seed） | 已通過 68/68：測試建置 63、正式建置 2、實際 `dist-e2e` 產物 3；連跑 2 次穩定 |
+| 單元測試 | `npm run test:unit` | 已通過 225/225（第 1 輪新增 22 項；第 2 輪新增 `review-pr6-r2.test.js` 12 項） |
+| E2E | `npm run test:e2e`（emulators:exec＋seed） | 已通過 74/74：測試建置 69（含第 2 輪 `review-pr6-r2.spec.js` 6 項）、正式建置 2、實際 `dist-e2e` 產物 3 |
 | 第 1 輪反例（修正前，Reviewed Head `9344ab8`） | 見 `docs/reviews/PR6-review-1.md` | 單元 17/22 失敗（另 5 項是回歸防護）；E2E 15/19 失敗 |
+| 第 2 輪反例（修正前，Reviewed Head `e4a9b42`） | 見 `docs/reviews/PR6-review-2.md` | mock 9/12 失敗（另 3 項是回歸防護）；E2E 5/6 失敗（另 1 項是回歸防護）；A→B→C 只有 mock |
 | SPEC §5 第 1、2、10～13、15 項 | `login.spec.js`、`results.spec.js`、`isolation.spec.js` | 已通過（同上一版，另加 REV-022～030 的反例） |
 | REV-013-R3 Gate | `session.test.js`、`review-pr6-r1.test.js`、`results.spec.js`、`review-pr6.spec.js` | 已通過：同帳號重新登入重新綁定；換帳號捨棄並退役（所有送出結束之後）；送出中登出等結果；舊操作參照不能 I/O |
 | REV-021 負向／正向 | `check:bundle`、`production.spec.js`；`check:bundle:e2e`、`dist-e2e.spec.js` | 已通過：正式建置不含注入點；**實際測試建置產物**可注入；非 demo- 設定被拒 |
@@ -363,3 +366,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-01 | Claude Code | PR #7、#8 合併後，`claude/m3-auth`（PR #6）合併最新 `main` `83d3196`；解決 HANDOFF 衝突（各 PR 的狀態、測試結果與交接紀錄都保留；M3 發現的 allowlist 風險標示已由 PR #8 處理）；ARCHITECTURE 無衝突；在 PR #8 修正後的 Rules 上重跑：單元 191、Rules 348、資料層 47、E2E 45、兩種建置檢查、lint、安全檢查全部通過 |
 | 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #6 第 1 輪獨立深度審查（Reviewed Head `9344ab8`）：REQUEST CHANGES，REV-022～031（阻擋 022～026）、REV-032 建議 |
 | 2026-12-01 | Claude Code | REV-022～032 修正：立即隔離與安全收尾分開、操作綁定工作階段、登出失敗不回報成功、常用裝置重設、權限撤銷清除、A4 失敗復原、重新整理後說明、測試建置只用 demo-；另發現並修正跨分頁 Auth 同步（保存方式順序）；新增負責人確認事項 C-6；ARCHITECTURE A1.11；等待複驗 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #6 第 2 輪複驗（Reviewed Head `e4a9b42`）：REV-022、025～029 CLOSED、REV-032 接受；剩 REV-023-R2-A／B、REV-024-R2-A／B、REV-030-R2、REV-031-R2 |
+| 2026-12-01 | Claude Code | 第 2 輪修正：terminate 失敗時不啟用下一個帳號、保留操作的退役納入收尾鎖、登出意圖綁定原帳號、重試只重試 Auth 登出、收尾中的操作算 pending；mock 12 項、E2E 6 項；ARCHITECTURE A1.12；等待複驗 |

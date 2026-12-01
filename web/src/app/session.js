@@ -5,8 +5,9 @@
 //   1. **立即隔離**（同步）：Auth 回報帳號改變、被動結束、或使用者確認登出的那一刻，
 //      epoch 失效、目前的工作階段與 Firestore 實例不再提供給頁面、操作不能再做 I/O，
 //      公開狀態（畫面依據）清空成「轉換中」。不等 terminate、交易、退役或確認視窗。
-//   2. **安全收尾**（非同步，依序）：等前一個工作階段所有進行中的送出／查詢自然結束（不以逾時或 terminate
-//      推論未提交）→ terminate 舊實例 → 依情況退役（resetAttemptRegistry）或保留給同一個帳號。
+//   2. **安全收尾**（非同步，依序，同一個收尾鎖）：等前一個工作階段所有進行中的送出／查詢自然結束（不以逾時或 terminate
+//      推論未提交）→ terminate 舊實例（失敗時保持遮蔽、等「再試一次」或重新整理，不啟用下一個帳號）→
+//      依情況退役（resetAttemptRegistry）或保留給同一個帳號。換帳號時捨棄保留的操作也在同一個收尾鎖中。
 //      收尾完成後才啟用下一個帳號。收尾一直無法完成時標示 stuck，畫面提示重新整理頁面
 //      （重新整理會清除記憶體中的全部操作；先前的送出結果無法自動確認，SPEC §4.3 第 5 點）。
 //
@@ -40,7 +41,6 @@ export const Notice = Object.freeze({
   SESSION_ENDED: 'session-ended', // 登入已結束（其他分頁登出或登入失效）
   ACCOUNT_SWITCHED: 'account-switched', // 換帳號：先前帳號的資料與操作已清除
   PERMISSION_CHANGED: 'permission-changed', // SPEC §4.2 第 4 點
-  CLEANUP_WARNING: 'cleanup-warning', // 前一個工作階段的實例沒有正常結束：建議重新整理
 });
 
 /** 轉換的種類 */
@@ -122,6 +122,10 @@ export function createSession({ platform, data, faults = null, options = {} }) {
   let held = null; // { uid, email, operations }：等待同一個帳號重新登入的操作
   let desired; // Auth 最後回報的帳號（undefined＝尚未回報；null＝沒有登入）
   let signOutPending = false; // 本分頁正在登出（Auth 登出完成前不啟用任何帳號）
+  let signOutIntent = null; // { uid, kind, gen }：登出意圖綁定原帳號與轉換世代（REV-024-R2-B）
+  let intentGen = 0;
+  let retryCleanupNow = null; // terminate 失敗時，等待使用者「再試一次」（REV-023-R2-A）
+  const inCleanup = new Set(); // 收尾中的操作：不在公開狀態，但仍算 pending（REV-030-R2）
   let checkSeq = 0;
   const cleanups = []; // 依序執行的安全收尾
   let draining = null;
@@ -200,6 +204,7 @@ export function createSession({ platform, data, faults = null, options = {} }) {
     const user = state.user;
     for (const e of ops) e.epoch = -1; // 解除綁定：之後不能再做 I/O，直到同一個帳號重新綁定
     unwatch(ops);
+    for (const e of ops) inCleanup.add(e);
     state = { ...state, ...emptyPublic, phase: Phase.TRANSITION, transition: { kind, stuck: false }, notice: null, signInError: null };
     emit();
     cleanups.push(async () => {
@@ -208,10 +213,7 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       }, stuckAfterMs);
       try {
         await settleAll(ops); // 不以逾時或 terminate 推論未提交
-        let warning = false;
-        if (old?.db) {
-          try { await platform.terminateDb(old.db); } catch { warning = true; }
-        }
+        if (old?.db) await terminateUntilDone(old.db);
         if (keep && user) {
           const kept = ops.filter((e) => needsAttention(e.op));
           if (kept.length) {
@@ -225,10 +227,45 @@ export function createSession({ platform, data, faults = null, options = {} }) {
           held = null;
           await retire(all);
         }
-        return { kind, user, warning };
-      } finally { clearTimeout(timer); }
+        return { kind, user };
+      } finally {
+        clearTimeout(timer);
+        for (const e of ops) inCleanup.delete(e);
+      }
     });
     return drain();
+  }
+
+  /**
+   * 結束舊實例；失敗時**不**啟用下一個帳號（收尾鎖保持持有），畫面維持遮蔽並提供「再試一次」與重新整理（REV-023-R2-A）。
+   * 沒有 SDK 證據可以證明 terminate 失敗的實例已安全結束；重新整理頁面一定會結束所有實例。
+   */
+  async function terminateUntilDone(db) {
+    for (;;) {
+      try {
+        await platform.terminateDb(db);
+        if (state.transition?.failed) set({ transition: { ...state.transition, failed: false } });
+        return;
+      } catch (err) {
+        set({ transition: { ...(state.transition ?? { kind: Transition.SWITCH }), failed: true, code: typeof err?.code === 'string' ? err.code : 'unknown' } });
+        await new Promise((r) => { retryCleanupNow = r; });
+        retryCleanupNow = null;
+      }
+    }
+  }
+
+  /** 換帳號時，保留給前一個帳號的操作在共用的收尾鎖中退役（REV-023-R2-B） */
+  function queueHeldRetire() {
+    cleanups.push(async () => {
+      // 執行時再確認：期間 Auth 又回到原帳號就不退役
+      if (!held || (desired && desired.uid === held.uid)) return null;
+      const old = held.operations;
+      held = null;
+      await retire(old);
+      return { kind: Transition.SWITCH, user: null };
+    });
+    if (state.phase !== Phase.TRANSITION) set({ ...emptyPublic, phase: Phase.TRANSITION, transition: { kind: Transition.SWITCH, stuck: false } });
+    drain();
   }
 
   /** 依序執行收尾；全部完成後依 Auth 的最新狀態決定下一步 */
@@ -259,15 +296,14 @@ export function createSession({ platform, data, faults = null, options = {} }) {
     if (state.phase === Phase.SIGN_OUT_FAILED) return;
     const notice = last ? noticeFor(last) : null;
     if (desired) {
-      void startSession(desired, notice);
+      startSession(desired, notice);
     } else {
       state = { ...state, ...emptyPublic, phase: Phase.SIGNED_OUT, transition: null, notice };
       emit();
     }
   }
 
-  function noticeFor({ kind, user, warning }) {
-    if (warning) return { type: Notice.CLEANUP_WARNING, email: null };
+  function noticeFor({ kind, user }) {
     if (kind === Transition.SWITCH) return { type: Notice.ACCOUNT_SWITCHED, email: null };
     if (kind === Transition.SIGN_OUT) return { type: Notice.SIGNED_OUT, email: null };
     // 重新登入與被動結束：只有保留了操作時才提示同一個帳號（遮蔽 email）
@@ -276,22 +312,17 @@ export function createSession({ platform, data, faults = null, options = {} }) {
   }
 
   // ───────────── 工作階段 ─────────────
-  async function startSession(info, notice) {
-    if (current || signOutPending) return;
+  function startSession(info, notice) {
+    if (current || signOutPending || cleanups.length || draining) return;
     let operations = [];
     if (held) {
-      if (held.uid === info.uid) {
-        operations = held.operations;
-        held = null;
-      } else {
-        // 換帳號：保留給前一個帳號的操作一律捨棄並退役（SPEC §4.2 第 5 點）
-        set({ phase: Phase.TRANSITION, transition: { kind: Transition.SWITCH, stuck: false } });
-        const old = held.operations;
-        held = null;
-        await retire(old);
-        notice = { type: Notice.ACCOUNT_SWITCHED, email: null };
-        if (current || signOutPending || !desired || desired.uid !== info.uid) return; // 期間又有變化
+      if (held.uid !== info.uid) {
+        // 換帳號：保留給前一個帳號的操作先在收尾鎖中捨棄並退役，完成後由 afterCleanup 依最新的 Auth 狀態啟用
+        queueHeldRetire();
+        return;
       }
+      operations = held.operations;
+      held = null;
     }
     epoch += 1;
     current = { epoch, uid: info.uid, db: platform.createDb() };
@@ -355,11 +386,16 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       return;
     }
     if (cleanups.length || draining) return; // 收尾完成後由 afterCleanup 處理
-    if (state.phase === Phase.SIGN_OUT_FAILED) {
-      if (!desired) set({ phase: Phase.SIGNED_OUT, signOutError: null, notice: { type: Notice.SIGNED_OUT, email: null } });
+    if (state.phase === Phase.SIGN_OUT_FAILED && signOutIntent) {
+      if (!desired) { finishSignOut(signOutIntent); return; } // 已登出（例如另一個分頁登出）
+      if (desired.uid === signOutIntent.uid) return; // 仍是原帳號：等使用者再試一次
+      // 另一個分頁登入了其他帳號：這次登出不再適用，切換到新帳號（不得把新帳號登出；REV-024-R2-B）
+      signOutIntent = null;
+      set({ signOutError: null });
+      startSession(desired, { type: Notice.ACCOUNT_SWITCHED, email: null });
       return;
     }
-    if (desired) void startSession(desired, null);
+    if (desired) startSession(desired, null);
     else if (state.phase === Phase.STARTING || state.phase === Phase.SIGNING_IN || state.phase === Phase.TRANSITION) {
       set({ phase: Phase.SIGNED_OUT, transition: null });
     }
@@ -367,27 +403,58 @@ export function createSession({ platform, data, faults = null, options = {} }) {
 
   const unsubscribeAuth = platform.onAuthStateChanged((u) => onAuth(u));
 
-  /** 隔離＋收尾＋Auth 登出（登出與重新登入共用） */
+  /**
+   * 隔離＋收尾＋Auth 登出（登出與重新登入共用）。
+   * 登出意圖綁定原帳號（uid）與世代；隔離與收尾只做一次，失敗後的 retrySignOut 只重試 Auth 登出（REV-024-R2-A）。
+   */
   async function signOutFlow(kind, keep) {
+    const intent = { uid: state.user?.uid ?? null, kind, gen: ++intentGen };
+    signOutIntent = intent;
     signOutPending = true;
     void isolate(kind, { keep });
     await drainAll();
+    return attemptSignOut(intent);
+  }
+
+  /** 呼叫 Auth 登出前重新確認意圖仍適用：Auth 已是其他帳號就不登出，改為切換（REV-024-R2-B） */
+  async function attemptSignOut(intent) {
+    if (signOutIntent !== intent) return false;
+    const cur = platform.currentUser ? platform.currentUser() : null;
+    if (cur && cur.uid !== intent.uid) {
+      signOutPending = false;
+      signOutIntent = null;
+      desired = userInfo(cur);
+      state = { ...state, ...emptyPublic, phase: Phase.TRANSITION, transition: { kind: Transition.SWITCH, stuck: false }, signOutError: null };
+      emit();
+      startSession(desired, { type: Notice.ACCOUNT_SWITCHED, email: null });
+      return false;
+    }
+    // 只有「Auth 已是其他帳號」時不登出；原帳號或已沒有登入時呼叫 signOut（沒有登入時呼叫也沒有副作用）
     try {
       await platform.signOut();
     } catch (err) {
       signOutPending = false;
-      set({ ...emptyPublic, phase: Phase.SIGN_OUT_FAILED, transition: null, signOutError: { code: typeof err?.code === 'string' ? err.code : 'unknown', kind } });
+      if (signOutIntent !== intent) return false;
+      set({ ...emptyPublic, phase: Phase.SIGN_OUT_FAILED, transition: null, signOutError: { code: typeof err?.code === 'string' ? err.code : 'unknown', kind: intent.kind } });
+      // 失敗期間 Auth 已改成其他帳號：意圖不再適用
+      const now = platform.currentUser ? platform.currentUser() : null;
+      if (now && now.uid !== intent.uid) onAuth(now);
       return false;
     }
+    return finishSignOut(intent);
+  }
+
+  function finishSignOut(intent) {
     signOutPending = false;
+    signOutIntent = null;
     const still = platform.currentUser ? platform.currentUser() : null;
     desired = still ? userInfo(still) : null;
-    const notice = kind === Transition.REAUTH
+    const notice = intent.kind === Transition.REAUTH
       ? { type: Notice.REAUTH, email: held ? maskEmail(held.email) : null }
       : { type: Notice.SIGNED_OUT, email: null }; // 一般登出不保留 email（REV-032）
     state = { ...state, ...emptyPublic, phase: Phase.SIGNED_OUT, transition: null, signOutError: null, notice };
     emit();
-    if (desired) void startSession(desired, null); // 例外：登出期間另一個分頁登入了
+    if (desired) startSession(desired, null); // 例外：登出期間另一個分頁登入了
     return true;
   }
 
@@ -440,7 +507,8 @@ export function createSession({ platform, data, faults = null, options = {} }) {
     clearQuota: () => { if (state.quota) set({ quota: false }); },
 
     /** 有進行中或結果尚未確認的操作（beforeunload 與重新整理提示；SPEC §4.3 第 5 點） */
-    hasPendingWork: () => [...state.operations, ...(held ? held.operations : [])].some((e) => isSending(e.op) || needsAttention(e.op)),
+    // 收尾中的操作不在公開狀態，但仍算（REV-030-R2）
+    hasPendingWork: () => [...state.operations, ...(held ? held.operations : []), ...inCleanup].some((e) => isSending(e.op) || needsAttention(e.op)),
 
     /** 清除已結束的操作結果（結果尚未確認、送出中與 MISMATCH 不能清除） */
     dismissOperation(id) {
@@ -489,9 +557,18 @@ export function createSession({ platform, data, faults = null, options = {} }) {
 
     /** 登出失敗後再試一次（REV-024） */
     async retrySignOut() {
-      if (state.phase !== Phase.SIGN_OUT_FAILED) return false;
-      const kind = state.signOutError?.kind ?? Transition.SIGN_OUT;
-      return signOutFlow(kind, kind === Transition.REAUTH);
+      if (state.phase !== Phase.SIGN_OUT_FAILED || !signOutIntent) return false;
+      signOutPending = true;
+      set({ ...emptyPublic, phase: Phase.TRANSITION, transition: { kind: signOutIntent.kind, stuck: false }, signOutError: null });
+      return attemptSignOut(signOutIntent); // 只重試 Auth 登出；隔離與收尾已完成，不重做
+    },
+
+    /** 舊實例結束失敗後再試一次（REV-023-R2-A） */
+    retryCleanup() {
+      if (!retryCleanupNow) return false;
+      set({ transition: { ...state.transition, failed: false } });
+      retryCleanupNow();
+      return true;
     },
 
     /** 等待登入時保留的操作數（登入頁提示用；email 已遮蔽） */

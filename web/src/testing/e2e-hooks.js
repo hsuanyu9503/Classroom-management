@@ -8,7 +8,8 @@
 //   probe()                    以目前登入者直接用 SDK 讀寫（SPEC §5 第 2 項：未開通帳號一律被拒）
 //   useGoogleAccount(account)  下一次按「使用 Google 帳號登入」時使用的模擬 Google 帳號
 //   failNextSignIn(code)       下一次登入以 Firebase Auth 的錯誤碼失敗（例如 auth/popup-closed-by-user）
-//   failNextSignOut(code)／holdSignOut()／holdTerminate()  登出失敗、登出延遲、實例結束延遲（REV-024、REV-023）
+//   failNextSignOut(code, times)／holdSignOut()／holdTerminate()／failNextTerminate(code, times)
+//                              登出失敗、登出延遲、實例結束延遲、實例結束失敗（REV-023、024 與第 2 輪）
 //   keepOperations()／sendKept()／queryKept()            保存目前操作的參照，之後實際呼叫（REV-027）
 //   ioCount()                  資料層送出與查詢的次數（submit／query 的注入點被取用的次數）
 //   uiSnapshot()               畫面的快取（班級清單、班級摘要；REV-031 第 9 點）
@@ -19,7 +20,7 @@
 // 登入保留方式（D-43）與正式程式相同，先呼叫同一個 applyPersistence。
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, setDoc } from 'firebase/firestore';
-import { FAULT_INJECTION_MARKER, holdSubmit, loseResponse, queryUnavailable, quotaExhausted, readFault } from '../data/testing/faults.js';
+import { FAULT_INJECTION_MARKER, holdQuery, holdSubmit, loseResponse, queryUnavailable, quotaExhausted, readFault } from '../data/testing/faults.js';
 import { FirebaseConfigError, isDemoProject } from '../firebase/config.js';
 
 const gate = () => { let release; const p = new Promise((r) => { release = r; }); return { p, release }; };
@@ -35,7 +36,8 @@ export function installTestHooks(config) {
   let ui = null;
   let nextAccount = null;
   let nextSignInError = null;
-  let nextSignOutError = null;
+  let nextSignOutError = null; // { code, times }
+  let nextTerminateError = null; // { code, times }
   let signOutGate = null;
   let terminateGate = null;
   let kept = [];
@@ -63,18 +65,19 @@ export function installTestHooks(config) {
       else if (fault === 'quota') f = kind === 'submit' ? quotaExhausted(options) : readFault('resource-exhausted', options);
       else if (fault === 'unavailable') f = kind === 'query' ? queryUnavailable(options) : readFault('unavailable', options);
       else if (fault === 'denied') f = readFault('permission-denied', options);
-      else if (fault === 'hold') f = holdSubmit();
+      else if (fault === 'hold') f = kind === 'query' ? holdQuery() : holdSubmit();
       else throw new Error(`未知的注入：${fault}`);
       armed[kind].push(f);
       return typeof f.release === 'function' ? { release: () => f.release() } : {};
     },
     // e2e 透過 page.evaluate 呼叫 release：保存最後一個 hold
     releaseAll() {
-      for (const f of armed.submit) if (typeof f.release === 'function') f.release();
+      for (const f of [...armed.submit, ...armed.query]) if (typeof f.release === 'function') f.release();
     },
     useGoogleAccount(account) { nextAccount = account; },
     failNextSignIn(code) { nextSignInError = code; },
-    failNextSignOut(code) { nextSignOutError = code; },
+    failNextSignOut(code, times = 1) { nextSignOutError = { code, times }; },
+    failNextTerminate(code = 'internal', times = 1) { nextTerminateError = { code, times }; },
     holdSignOut() { signOutGate = gate(); },
     releaseSignOut() { signOutGate?.release(); signOutGate = null; },
     holdTerminate() { terminateGate = gate(); },
@@ -136,14 +139,21 @@ export function installTestHooks(config) {
       fbRef = fb;
       if (signOutGate) await signOutGate.p;
       if (nextSignOutError) {
-        const code = nextSignOutError;
-        nextSignOutError = null;
+        const { code } = nextSignOutError;
+        nextSignOutError.times -= 1;
+        if (nextSignOutError.times <= 0) nextSignOutError = null;
         throw Object.assign(new Error(code), { code });
       }
       return fb.signOut();
     },
     async terminateDb(fb, db) {
       if (terminateGate) await terminateGate.p;
+      if (nextTerminateError) {
+        const { code } = nextTerminateError;
+        nextTerminateError.times -= 1;
+        if (nextTerminateError.times <= 0) nextTerminateError = null;
+        throw Object.assign(new Error(code), { code });
+      }
       return fb.terminateDb(db);
     },
     attachUi(u) { ui = u; },

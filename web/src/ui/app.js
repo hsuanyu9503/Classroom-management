@@ -243,9 +243,6 @@ export function mountApp({ session, win = window, afterReload = false }) {
     }
     if (n?.type === Notice.SESSION_ENDED || n?.type === Notice.REAUTH) return h('div', { className: 'notice', role: 'status' }, '登入已結束，請重新登入。');
     if (n?.type === Notice.SIGNED_OUT) return h('div', { className: 'notice', role: 'status' }, '已登出。');
-    if (n?.type === Notice.CLEANUP_WARNING) {
-      return h('div', { className: 'notice notice-denied', role: 'status' }, '前一個登入工作階段沒有正常結束。為了安全，建議重新整理頁面後再登入。');
-    }
     return null;
   }
 
@@ -286,7 +283,13 @@ export function mountApp({ session, win = window, afterReload = false }) {
     return h('section', { className: 'panel', 'data-testid': 'transition' },
       heading('請稍候'),
       h('p', { role: 'status' }, TRANSITION_TEXT[t.kind] ?? '請稍候…'),
-      t.stuck ? h('div', { className: 'notice notice-unknown', role: 'alert', 'data-testid': 'transition-stuck' },
+      t.failed ? h('div', { className: 'notice notice-denied', role: 'alert', 'data-testid': 'transition-failed' },
+        h('strong', {}, '前一個登入工作階段沒有正常結束'),
+        h('p', {}, `為了安全，下一個帳號不會啟用（${t.code ?? '未知錯誤'}）。請按「再試一次」；如果仍然失敗，請重新整理頁面（重新整理後，先前的送出結果無法自動確認）。`),
+        h('div', { className: 'actions' },
+          h('button', { type: 'button', className: 'btn btn-primary', 'data-testid': 'retry-cleanup', onClick: () => session.retryCleanup() }, '再試一次'),
+          h('button', { type: 'button', className: 'btn', onClick: () => win.location.reload() }, '重新整理頁面'))) : null,
+      t.stuck && !t.failed ? h('div', { className: 'notice notice-unknown', role: 'alert', 'data-testid': 'transition-stuck' },
         h('strong', {}, '前一個帳號的送出還沒有結束'),
         h('p', {}, '為了安全，要等它結束才能繼續。如果一直沒有結束，請重新整理頁面；重新整理後，先前的送出結果無法自動確認，請以重新讀取的內容判斷。'),
         h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn', onClick: () => win.location.reload() }, '重新整理頁面'))) : null);
@@ -443,7 +446,7 @@ export function mountApp({ session, win = window, afterReload = false }) {
       case Phase.STARTING: return { key: 'starting', node: () => h('p', { className: 'app-status', role: 'status' }, '載入中…') };
       case Phase.SIGNED_OUT:
       case Phase.SIGNING_IN: return { key: `signin:${st.phase}:${st.signInError?.code}:${st.notice?.type}:${ui.offline}`, node: () => viewSignIn(st) };
-      case Phase.TRANSITION: return { key: `transition:${st.transition?.kind}:${st.transition?.stuck}`, node: () => viewTransition(st) };
+      case Phase.TRANSITION: return { key: `transition:${st.transition?.kind}:${st.transition?.stuck}:${st.transition?.failed}`, node: () => viewTransition(st) };
       case Phase.SIGN_OUT_FAILED: return { key: `sign-out-failed:${st.signOutError?.code}`, node: () => viewSignOutFailed(st) };
       case Phase.CHECKING: return { key: 'checking', node: viewChecking };
       case Phase.CHECK_FAILED: return { key: `check-failed:${st.checkError?.failure}:${ui.offline}:${opsKey(st)}`, node: () => viewCheckFailed(st) };

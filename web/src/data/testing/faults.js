@@ -56,6 +56,21 @@ export function readFault(code, { times = 1 } = {}) {
   };
 }
 
+/** 查詢前暫停，直到 release()（測試「查詢中換帳號」） */
+export function holdQuery() {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let used = false;
+  return {
+    release: () => release(),
+    beforeQuery() {
+      if (used) return undefined;
+      used = true;
+      return gate;
+    },
+  };
+}
+
 /** 送出前暫停，直到 release()（測試「送出中登出」） */
 export function holdSubmit() {
   let release;
