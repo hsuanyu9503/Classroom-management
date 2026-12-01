@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）都已合併，`main` `86009e4`。**M3 登入與帳號**在 `claude/m3-auth`（PR 待審查，L3）。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）都已合併，`main` `86009e4`。**M3 登入與帳號**在 `claude/m3-auth`（PR #6，待獨立審查，L3）。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -110,7 +110,7 @@
 | M0 ✅ PR #1 | 專案骨架：`package.json`、Vite、`firebase.json`（`demo-classroom-management`，Auth／Firestore Emulator）、Firebase 設定檔外部化（ARCHITECTURE §10）、ESLint、CI（不部署） | L1 | `npm run dev` 開空白頁；CI 綠燈 |
 | M1 ✅ PR #2 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
 | M2 ✅ PR #4 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
-| M3 🔍 審查中 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
+| M3 🔍 PR #6 審查中 | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
 | M4 | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
 | M5 | 名冊與匯入（Excel／CSV／貼上） | L2 | 第 5 項；＋**§4.1 Gate：REV-010** |
 | M6 | E2E 全部＋四種尺寸截圖＋DESIGN §6 清單 | L2 | 全部；結果分「已通過／未執行／只經人工檢視」 |
@@ -333,4 +333,4 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | Claude Code | REV-013-R4 修正：嘗試代數＋`mayHaveWritten`；收據不存在且版本仍允許時，有結果不明的提交就不結案；ARCHITECTURE A1.9；M3 Gate 補充未完成序列；等待最終複驗 |
 | 2026-12-01 | 負責人 → Claude | PR #4 合併；D-43 登入保留方式（常用裝置勾選）；D-44 重複匯入以學號比對、無學號逐筆確認；建議 W1-A 後先做正式環境演練 |
 | 2026-12-01 | 負責人 → Claude Code | PR #5 合併（`main` `86009e4`）；開始 M3（`claude/m3-auth`） |
-| 2026-12-01 | Claude Code | M3 登入與帳號完成：A1–A4、帳號列、E1–E3、P4；D-43 登入保留方式；REV-021、REV-013-R3 Gate；SPEC §5 第 1、2、12、13、15 項（另含第 10、11 項）；ARCHITECTURE A1.10（§6.3）；PR 待審查（L3） |
+| 2026-12-01 | Claude Code | M3 登入與帳號完成：A1–A4、帳號列、E1–E3、P4；D-43 登入保留方式；REV-021、REV-013-R3 Gate；SPEC §5 第 1、2、12、13、15 項（另含第 10、11 項）；ARCHITECTURE A1.10（§6.3）；PR #6（L3），CI run 46590117283 三個 job 通過，等待獨立審查 |
