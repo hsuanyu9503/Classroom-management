@@ -77,18 +77,18 @@ not ok 3 - REV-032 給下一位使用者的提示不揭露完整 email
 ✘   2 [e2e-build] › test/e2e/review-pr6.spec.js:56:3 › REV-022／REV-031 第 1、2 點：帳號切換與被動登出時立即隔離 › 另一個分頁登
 ✘   3 [e2e-build] › test/e2e/review-pr6.spec.js:69:3 › REV-022／REV-031 第 1、2 點：帳號切換與被動登出時立即隔離 › 送出進行中被
 ✘   4 [e2e-build] › test/e2e/review-pr6.spec.js:88:3 › REV-022／REV-031 第 1、2 點：帳號切換與被動登出時立即隔離 › 登出確認視窗
-✘   5 [e2e-build] › test/e2e/review-pr6.spec.js:107:3 › REV-024／REV-031 第 4 點：登出失敗與延遲 › signOut 失敗：不顯示「已登出」�
-✘   6 [e2e-build] › test/e2e/review-pr6.spec.js:123:3 › REV-024／REV-031 第 4 點：登出失敗與延遲 › signOut 延遲：登出期間保持遮蔽�
+✘   5 [e2e-build] › test/e2e/review-pr6.spec.js:107:3 › REV-024／REV-031 第 4 點：登出失敗與延遲 › signOut 失敗：不顯示「已登出」
+✘   6 [e2e-build] › test/e2e/review-pr6.spec.js:123:3 › REV-024／REV-031 第 4 點：登出失敗與延遲 › signOut 延遲：登出期間保持遮蔽
 ✓   8 [e2e-build] › test/e2e/review-pr6.spec.js:150:3 › REV-025／REV-031 第 5、6 點：D-43 常用裝置 › 實際關閉分頁後再開啟：未勾選
-✘   7 [e2e-build] › test/e2e/review-pr6.spec.js:138:3 › REV-025／REV-031 第 5、6 點：D-43 常用裝置 › A 勾選後登入、登出；B 不碰勾�
+✘   7 [e2e-build] › test/e2e/review-pr6.spec.js:138:3 › REV-025／REV-031 第 5、6 點：D-43 常用裝置 › A 勾選後登入、登出；B 不碰勾
 ✘   9 [e2e-build] › test/e2e/review-pr6.spec.js:167:3 › REV-026／REV-031 第 7 點：權限撤銷、停用 › 班級已載入後白名單被撤銷：下
 ✘  10 [e2e-build] › test/e2e/review-pr6.spec.js:182:3 › REV-026／REV-031 第 7 點：權限撤銷、停用 › 登入後帳號被停用：下一次讀取
 ✘  11 [e2e-build] › test/e2e/review-pr6.spec.js:195:3 › REV-026／REV-031 第 7 點：權限撤銷、停用 › 結果不明後撤銷、重送被拒：重
-✘  12 [e2e-build] › test/e2e/review-pr6.spec.js:212:3 › REV-027／REV-031 第 8 點：舊操作參照 › 換帳號後實際呼叫保存的舊操作 send�
-✘  13 [e2e-build] › test/e2e/review-pr6.spec.js:232:3 › REV-029：A4 失敗復原 › 建立個人空間時白名單被撤銷（第一次送出就被拒�
-✘  14 [e2e-build] › test/e2e/review-pr6.spec.js:247:3 › REV-030：重新整理後的說明 › 提交前結果不明（額度用完）後重新整理：�
+✘  12 [e2e-build] › test/e2e/review-pr6.spec.js:212:3 › REV-027／REV-031 第 8 點：舊操作參照 › 換帳號後實際呼叫保存的舊操作 send
+✘  13 [e2e-build] › test/e2e/review-pr6.spec.js:232:3 › REV-029：A4 失敗復原 › 建立個人空間時白名單被撤銷（第一次送出就被拒
+✘  14 [e2e-build] › test/e2e/review-pr6.spec.js:247:3 › REV-030：重新整理後的說明 › 提交前結果不明（額度用完）後重新整理：
 ✓  16 [e2e-build] › test/e2e/review-pr6.spec.js:279:3 › REV-030：重新整理後的說明 › 沒有未確認的操作時重新整理：不顯示說明 (
-✘  15 [e2e-build] › test/e2e/review-pr6.spec.js:266:3 › REV-030：重新整理後的說明 › 提交後回應遺失再重新整理：說明先前結果�
+✘  15 [e2e-build] › test/e2e/review-pr6.spec.js:266:3 › REV-030：重新整理後的說明 › 提交後回應遺失再重新整理：說明先前結果
 ✓  17 [e2e-dist] › test/e2e/dist-e2e.spec.js:7:1 › dist-e2e：回應遺失 → 結果尚未確認 → 查詢結果 → 只有一次修改 (883ms)
 ✓  18 [e2e-dist] › test/e2e/dist-e2e.spec.js:19:1 › dist-e2e：額度用完 → E3，不顯示成功 (704ms)
 ✘  19 [e2e-dist] › test/e2e/dist-e2e.spec.js:29:1 › dist-e2e：虛構的非 demo- 設定 → 拒絕啟動，沒有注入點，也沒有連到正式服務 
