@@ -52,7 +52,7 @@ export default [
     rules: browserStorageGuards,
   },
   {
-    files: ['*.js', '*.mjs', 'scripts/**/*.mjs', 'test/**/*.{js,mjs}'],
+    files: ['*.js', '*.mjs', 'scripts/**/*.mjs', 'seed/**/*.{js,mjs}', 'test/**/*.{js,mjs}'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',

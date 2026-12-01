@@ -1,0 +1,700 @@
+# npm run test:rules 原始輸出（TAP，只保留測試結果行；Emulator 日誌省略）
+# 執行內容：修正後工作區（M1 第 2 輪修正）；Node v22.23.5；Firestore Emulator
+# Subtest: class.create
+    # Subtest: 允許：導師班（科目可空）、科任班（有科目）
+    ok 1 - 允許：導師班（科目可空）、科任班（有科目）
+    # Subtest: 拒絕：選科任時沒填科目或只有空白（SPEC §5 第 4 項）
+    ok 2 - 拒絕：選科任時沒填科目或只有空白（SPEC §5 第 4 項）
+    # Subtest: 拒絕：建在別人的空間（SPEC §5 第 4 項）
+    ok 3 - 拒絕：建在別人的空間（SPEC §5 第 4 項）
+    # Subtest: 拒絕：已存在的班級 ID、學期格式錯誤、名稱空白、角色不在清單、ID 格式錯誤
+    ok 4 - 拒絕：已存在的班級 ID、學期格式錯誤、名稱空白、角色不在清單、ID 格式錯誤
+    # Subtest: 拒絕：班級文件的 workspaceId／classId 與路徑不符、多出欄位
+    ok 5 - 拒絕：班級文件的 workspaceId／classId 與路徑不符、多出欄位
+ok 1 - class.create
+# Subtest: 班級讀取：只有空間主人（D-33）
+    # Subtest: 允許：主人讀與列出自己的班級
+    ok 1 - 允許：主人讀與列出自己的班級
+    # Subtest: 拒絕：其他老師讀、列出別人的班級；collection group 查詢
+    ok 2 - 拒絕：其他老師讀、列出別人的班級；collection group 查詢
+    # Subtest: 「沒有權限」與「不存在」相同：都被拒絕（SPEC §5 第 12 項）
+    ok 3 - 「沒有權限」與「不存在」相同：都被拒絕（SPEC §5 第 12 項）
+ok 2 - 班級讀取：只有空間主人（D-33）
+# Subtest: class.update、class.archive
+    # Subtest: 拒絕：其他老師修改或封存別人的班級
+    ok 1 - 拒絕：其他老師修改或封存別人的班級
+    # Subtest: 拒絕：修改時改教學角色；修改時同時封存；科任班把科目清空
+    ok 2 - 拒絕：修改時改教學角色；修改時同時封存；科任班把科目清空
+    # Subtest: 拒絕：封存後修改、再次封存、名冊操作
+    ok 3 - 拒絕：封存後修改、再次封存、名冊操作
+    # Subtest: 允許：封存後主人仍可讀取
+    ok 4 - 允許：封存後主人仍可讀取
+ok 3 - class.update、class.archive
+# Subtest: 允許：每個 W1-A 受控寫入
+    # Subtest: workspace.bootstrap
+    ok 1 - workspace.bootstrap
+    # Subtest: allowlist.add（新增與重新加入）、allowlist.revoke
+    ok 2 - allowlist.add（新增與重新加入）、allowlist.revoke
+    # Subtest: principal.disable
+    ok 3 - principal.disable
+    # Subtest: class.create、class.update、class.archive
+    ok 4 - class.create、class.update、class.archive
+    # Subtest: roster.add、roster.deactivate、roster.changeSeat
+    ok 5 - roster.add、roster.deactivate、roster.changeSeat
+    # Subtest: schedule.update（建立與修改）
+    ok 6 - schedule.update（建立與修改）
+    # Subtest: timetableSlot.set（建立、修改、移除）
+    ok 7 - timetableSlot.set（建立、修改、移除）
+    # Subtest: timetableChange.set（換班、取消、撤回）
+    ok 8 - timetableChange.set（換班、取消、撤回）
+ok 4 - 允許：每個 W1-A 受控寫入
+# Subtest: 未登入、未開通、未驗證
+    # Subtest: 未登入讀不到任何文件
+    ok 1 - 未登入讀不到任何文件
+    # Subtest: 不在白名單（stranger）讀不到任何資料、也無法建立個人空間
+    ok 2 - 不在白名單（stranger）讀不到任何資料、也無法建立個人空間
+    # Subtest: stranger 查自己的白名單項目只得到「不存在」（A3 判斷用，不含任何資料）
+    ok 3 - stranger 查自己的白名單項目只得到「不存在」（A3 判斷用，不含任何資料）
+    # Subtest: email 未驗證或不是 Google 登入時，白名單內的帳號也被拒絕
+    ok 4 - email 未驗證或不是 Google 登入時，白名單內的帳號也被拒絕
+    # Subtest: 白名單比對不分大小寫（token email 有大寫）
+    ok 5 - 白名單比對不分大小寫（token email 有大寫）
+ok 5 - 未登入、未開通、未驗證
+# Subtest: A4 第一次登入（workspace.bootstrap）
+    # Subtest: 允許：白名單內第一次登入
+    ok 1 - 允許：白名單內第一次登入
+    # Subtest: 拒絕：已有 principal 時再建立一次
+    ok 2 - 拒絕：已有 principal 時再建立一次
+    # Subtest: 拒絕：幫別人建立、空間不是 ws_{uid}、email 不符、狀態不是 active、少了空間
+    ok 3 - 拒絕：幫別人建立、空間不是 ws_{uid}、email 不符、狀態不是 active、少了空間
+    # Subtest: 拒絕：把別人的空間據為己有（建立已存在的空間）
+    ok 4 - 拒絕：把別人的空間據為己有（建立已存在的空間）
+    # Subtest: 拒絕：空白顯示名稱
+    ok 5 - 拒絕：空白顯示名稱
+ok 6 - A4 第一次登入（workspace.bootstrap）
+# Subtest: 白名單撤銷與帳號停用（SPEC §5 第 3 項）
+    # Subtest: 撤銷白名單後，該帳號下一次讀寫被拒絕
+    ok 1 - 撤銷白名單後，該帳號下一次讀寫被拒絕
+    # Subtest: 停用帳號後，該帳號下一次讀寫被拒絕
+    ok 2 - 停用帳號後，該帳號下一次讀寫被拒絕
+    # Subtest: 停用的帳號仍可讀自己的 principal（顯示「已停用」用）
+    ok 3 - 停用的帳號仍可讀自己的 principal（顯示「已停用」用）
+ok 7 - 白名單撤銷與帳號停用（SPEC §5 第 3 項）
+# Subtest: 平台管理者（D-04、D-06）
+    # Subtest: 允許：列出白名單、人員；讀自己的 platformAdmins
+    ok 1 - 允許：列出白名單、人員；讀自己的 platformAdmins
+    # Subtest: 拒絕：平台管理者讀取任何空間資料
+    ok 2 - 拒絕：平台管理者讀取任何空間資料
+    # Subtest: 拒絕：一般老師管理白名單、停用帳號、列出人員
+    ok 3 - 拒絕：一般老師管理白名單、停用帳號、列出人員
+    # Subtest: 拒絕：自稱平台管理者（只有 platformAdmins 或只有白名單標記都不算）
+    ok 4 - 拒絕：自稱平台管理者（只有 platformAdmins 或只有白名單標記都不算）
+    # Subtest: 拒絕：停用自己或其他平台管理者；撤銷自己的白名單
+    ok 5 - 拒絕：停用自己或其他平台管理者；撤銷自己的白名單
+    # Subtest: 拒絕：撤銷其他平台管理者的白名單
+    ok 6 - 拒絕：撤銷其他平台管理者的白名單
+    # Subtest: 拒絕：網頁「重新加入」已撤銷的平台管理者（標記會恢復管理者權限；D-38 只能由本機管理程式處理）
+    ok 7 - 拒絕：網頁「重新加入」已撤銷的平台管理者（標記會恢復管理者權限；D-38 只能由本機管理程式處理）
+    # Subtest: 拒絕：網頁新增或重新加入時設定 platformAdmin、撤銷時改 platformAdmin
+    ok 8 - 拒絕：網頁新增或重新加入時設定 platformAdmin、撤銷時改 platformAdmin
+    # Subtest: 拒絕：白名單 email 有大寫、格式錯誤、重複新增 active 項目
+    ok 9 - 拒絕：白名單 email 有大寫、格式錯誤、重複新增 active 項目
+    # Subtest: 拒絕：停用帳號時順便改 email
+    ok 10 - 拒絕：停用帳號時順便改 email
+    # Subtest: 拒絕：已撤銷的管理者不能再管理
+    ok 11 - 拒絕：已撤銷的管理者不能再管理
+ok 8 - 平台管理者（D-04、D-06）
+# Subtest: platformAdmins
+    # Subtest: 非管理者讀不到別人的 platformAdmins，任何人都不能寫
+    ok 1 - 非管理者讀不到別人的 platformAdmins，任何人都不能寫
+ok 9 - platformAdmins
+# Subtest: 名冊匯入的批次大小（REV-001：雙向驗證後實測）
+    # Subtest: 一批 4 人（13 份文件）可以送出
+    ok 1 - 一批 4 人（13 份文件）可以送出
+    # Subtest: 一批 5 人被拒絕（上限 4）
+    ok 2 - 一批 5 人被拒絕（上限 4）
+    # Subtest: 30 人分 8 批依序送出，名冊版本每批 +1
+    ok 3 - 30 人分 8 批依序送出，名冊版本每批 +1
+ok 10 - 名冊匯入的批次大小（REV-001：雙向驗證後實測）
+# Subtest: 存取文件數最多的操作
+    # Subtest: 調整座號（舊在籍 get＋getAfter、新在籍、名冊版本前後、收據、事件、稽核、修訂）可以送出
+    ok 1 - 調整座號（舊在籍 get＋getAfter、新在籍、名冊版本前後、收據、事件、稽核、修訂）可以送出
+    # Subtest: 平台管理者停用帳號（管理者白名單、principal 前後、platformAdmins、收據在管理者空間）可以送出
+    ok 2 - 平台管理者停用帳號（管理者白名單、principal 前後、platformAdmins、收據在管理者空間）可以送出
+ok 11 - 存取文件數最多的操作
+# Subtest: 權限矩陣：空間命令（WS-SC01）
+    # Subtest: class.create × 空間主人（sc01） → allow
+    ok 1 - class.create × 空間主人（sc01） → allow
+    # Subtest: class.update × 空間主人（sc01） → allow
+    ok 2 - class.update × 空間主人（sc01） → allow
+    # Subtest: class.archive × 空間主人（sc01） → allow
+    ok 3 - class.archive × 空間主人（sc01） → allow
+    # Subtest: roster.add × 空間主人（sc01） → allow
+    ok 4 - roster.add × 空間主人（sc01） → allow
+    # Subtest: roster.deactivate × 空間主人（sc01） → allow
+    ok 5 - roster.deactivate × 空間主人（sc01） → allow
+    # Subtest: roster.changeSeat × 空間主人（sc01） → allow
+    ok 6 - roster.changeSeat × 空間主人（sc01） → allow
+    # Subtest: schedule.update × 空間主人（sc01） → allow
+    ok 7 - schedule.update × 空間主人（sc01） → allow
+    # Subtest: timetableSlot.set × 空間主人（sc01） → allow
+    ok 8 - timetableSlot.set × 空間主人（sc01） → allow
+    # Subtest: timetableChange.set × 空間主人（sc01） → allow
+    ok 9 - timetableChange.set × 空間主人（sc01） → allow
+    # Subtest: class.create × 其他老師（a17） → deny
+    ok 10 - class.create × 其他老師（a17） → deny
+    # Subtest: class.update × 其他老師（a17） → deny
+    ok 11 - class.update × 其他老師（a17） → deny
+    # Subtest: class.archive × 其他老師（a17） → deny
+    ok 12 - class.archive × 其他老師（a17） → deny
+    # Subtest: roster.add × 其他老師（a17） → deny
+    ok 13 - roster.add × 其他老師（a17） → deny
+    # Subtest: roster.deactivate × 其他老師（a17） → deny
+    ok 14 - roster.deactivate × 其他老師（a17） → deny
+    # Subtest: roster.changeSeat × 其他老師（a17） → deny
+    ok 15 - roster.changeSeat × 其他老師（a17） → deny
+    # Subtest: schedule.update × 其他老師（a17） → deny
+    ok 16 - schedule.update × 其他老師（a17） → deny
+    # Subtest: timetableSlot.set × 其他老師（a17） → deny
+    ok 17 - timetableSlot.set × 其他老師（a17） → deny
+    # Subtest: timetableChange.set × 其他老師（a17） → deny
+    ok 18 - timetableChange.set × 其他老師（a17） → deny
+    # Subtest: class.create × 未建班老師（nobody） → deny
+    ok 19 - class.create × 未建班老師（nobody） → deny
+    # Subtest: class.update × 未建班老師（nobody） → deny
+    ok 20 - class.update × 未建班老師（nobody） → deny
+    # Subtest: class.archive × 未建班老師（nobody） → deny
+    ok 21 - class.archive × 未建班老師（nobody） → deny
+    # Subtest: roster.add × 未建班老師（nobody） → deny
+    ok 22 - roster.add × 未建班老師（nobody） → deny
+    # Subtest: roster.deactivate × 未建班老師（nobody） → deny
+    ok 23 - roster.deactivate × 未建班老師（nobody） → deny
+    # Subtest: roster.changeSeat × 未建班老師（nobody） → deny
+    ok 24 - roster.changeSeat × 未建班老師（nobody） → deny
+    # Subtest: schedule.update × 未建班老師（nobody） → deny
+    ok 25 - schedule.update × 未建班老師（nobody） → deny
+    # Subtest: timetableSlot.set × 未建班老師（nobody） → deny
+    ok 26 - timetableSlot.set × 未建班老師（nobody） → deny
+    # Subtest: timetableChange.set × 未建班老師（nobody） → deny
+    ok 27 - timetableChange.set × 未建班老師（nobody） → deny
+    # Subtest: class.create × 平台管理者（admin） → deny
+    ok 28 - class.create × 平台管理者（admin） → deny
+    # Subtest: class.update × 平台管理者（admin） → deny
+    ok 29 - class.update × 平台管理者（admin） → deny
+    # Subtest: class.archive × 平台管理者（admin） → deny
+    ok 30 - class.archive × 平台管理者（admin） → deny
+    # Subtest: roster.add × 平台管理者（admin） → deny
+    ok 31 - roster.add × 平台管理者（admin） → deny
+    # Subtest: roster.deactivate × 平台管理者（admin） → deny
+    ok 32 - roster.deactivate × 平台管理者（admin） → deny
+    # Subtest: roster.changeSeat × 平台管理者（admin） → deny
+    ok 33 - roster.changeSeat × 平台管理者（admin） → deny
+    # Subtest: schedule.update × 平台管理者（admin） → deny
+    ok 34 - schedule.update × 平台管理者（admin） → deny
+    # Subtest: timetableSlot.set × 平台管理者（admin） → deny
+    ok 35 - timetableSlot.set × 平台管理者（admin） → deny
+    # Subtest: timetableChange.set × 平台管理者（admin） → deny
+    ok 36 - timetableChange.set × 平台管理者（admin） → deny
+    # Subtest: class.create × 未開通（stranger） → deny
+    ok 37 - class.create × 未開通（stranger） → deny
+    # Subtest: class.update × 未開通（stranger） → deny
+    ok 38 - class.update × 未開通（stranger） → deny
+    # Subtest: class.archive × 未開通（stranger） → deny
+    ok 39 - class.archive × 未開通（stranger） → deny
+    # Subtest: roster.add × 未開通（stranger） → deny
+    ok 40 - roster.add × 未開通（stranger） → deny
+    # Subtest: roster.deactivate × 未開通（stranger） → deny
+    ok 41 - roster.deactivate × 未開通（stranger） → deny
+    # Subtest: roster.changeSeat × 未開通（stranger） → deny
+    ok 42 - roster.changeSeat × 未開通（stranger） → deny
+    # Subtest: schedule.update × 未開通（stranger） → deny
+    ok 43 - schedule.update × 未開通（stranger） → deny
+    # Subtest: timetableSlot.set × 未開通（stranger） → deny
+    ok 44 - timetableSlot.set × 未開通（stranger） → deny
+    # Subtest: timetableChange.set × 未開通（stranger） → deny
+    ok 45 - timetableChange.set × 未開通（stranger） → deny
+    # Subtest: class.create × 主人：白名單已撤銷 → deny
+    ok 46 - class.create × 主人：白名單已撤銷 → deny
+    # Subtest: class.update × 主人：白名單已撤銷 → deny
+    ok 47 - class.update × 主人：白名單已撤銷 → deny
+    # Subtest: class.archive × 主人：白名單已撤銷 → deny
+    ok 48 - class.archive × 主人：白名單已撤銷 → deny
+    # Subtest: roster.add × 主人：白名單已撤銷 → deny
+    ok 49 - roster.add × 主人：白名單已撤銷 → deny
+    # Subtest: roster.deactivate × 主人：白名單已撤銷 → deny
+    ok 50 - roster.deactivate × 主人：白名單已撤銷 → deny
+    # Subtest: roster.changeSeat × 主人：白名單已撤銷 → deny
+    ok 51 - roster.changeSeat × 主人：白名單已撤銷 → deny
+    # Subtest: schedule.update × 主人：白名單已撤銷 → deny
+    ok 52 - schedule.update × 主人：白名單已撤銷 → deny
+    # Subtest: timetableSlot.set × 主人：白名單已撤銷 → deny
+    ok 53 - timetableSlot.set × 主人：白名單已撤銷 → deny
+    # Subtest: timetableChange.set × 主人：白名單已撤銷 → deny
+    ok 54 - timetableChange.set × 主人：白名單已撤銷 → deny
+    # Subtest: class.create × 主人：帳號已停用 → deny
+    ok 55 - class.create × 主人：帳號已停用 → deny
+    # Subtest: class.update × 主人：帳號已停用 → deny
+    ok 56 - class.update × 主人：帳號已停用 → deny
+    # Subtest: class.archive × 主人：帳號已停用 → deny
+    ok 57 - class.archive × 主人：帳號已停用 → deny
+    # Subtest: roster.add × 主人：帳號已停用 → deny
+    ok 58 - roster.add × 主人：帳號已停用 → deny
+    # Subtest: roster.deactivate × 主人：帳號已停用 → deny
+    ok 59 - roster.deactivate × 主人：帳號已停用 → deny
+    # Subtest: roster.changeSeat × 主人：帳號已停用 → deny
+    ok 60 - roster.changeSeat × 主人：帳號已停用 → deny
+    # Subtest: schedule.update × 主人：帳號已停用 → deny
+    ok 61 - schedule.update × 主人：帳號已停用 → deny
+    # Subtest: timetableSlot.set × 主人：帳號已停用 → deny
+    ok 62 - timetableSlot.set × 主人：帳號已停用 → deny
+    # Subtest: timetableChange.set × 主人：帳號已停用 → deny
+    ok 63 - timetableChange.set × 主人：帳號已停用 → deny
+    # Subtest: class.create × 主人：email 未驗證 → deny
+    ok 64 - class.create × 主人：email 未驗證 → deny
+    # Subtest: class.update × 主人：email 未驗證 → deny
+    ok 65 - class.update × 主人：email 未驗證 → deny
+    # Subtest: class.archive × 主人：email 未驗證 → deny
+    ok 66 - class.archive × 主人：email 未驗證 → deny
+    # Subtest: roster.add × 主人：email 未驗證 → deny
+    ok 67 - roster.add × 主人：email 未驗證 → deny
+    # Subtest: roster.deactivate × 主人：email 未驗證 → deny
+    ok 68 - roster.deactivate × 主人：email 未驗證 → deny
+    # Subtest: roster.changeSeat × 主人：email 未驗證 → deny
+    ok 69 - roster.changeSeat × 主人：email 未驗證 → deny
+    # Subtest: schedule.update × 主人：email 未驗證 → deny
+    ok 70 - schedule.update × 主人：email 未驗證 → deny
+    # Subtest: timetableSlot.set × 主人：email 未驗證 → deny
+    ok 71 - timetableSlot.set × 主人：email 未驗證 → deny
+    # Subtest: timetableChange.set × 主人：email 未驗證 → deny
+    ok 72 - timetableChange.set × 主人：email 未驗證 → deny
+    # Subtest: class.create × 主人：非 Google 登入 → deny
+    ok 73 - class.create × 主人：非 Google 登入 → deny
+    # Subtest: class.update × 主人：非 Google 登入 → deny
+    ok 74 - class.update × 主人：非 Google 登入 → deny
+    # Subtest: class.archive × 主人：非 Google 登入 → deny
+    ok 75 - class.archive × 主人：非 Google 登入 → deny
+    # Subtest: roster.add × 主人：非 Google 登入 → deny
+    ok 76 - roster.add × 主人：非 Google 登入 → deny
+    # Subtest: roster.deactivate × 主人：非 Google 登入 → deny
+    ok 77 - roster.deactivate × 主人：非 Google 登入 → deny
+    # Subtest: roster.changeSeat × 主人：非 Google 登入 → deny
+    ok 78 - roster.changeSeat × 主人：非 Google 登入 → deny
+    # Subtest: schedule.update × 主人：非 Google 登入 → deny
+    ok 79 - schedule.update × 主人：非 Google 登入 → deny
+    # Subtest: timetableSlot.set × 主人：非 Google 登入 → deny
+    ok 80 - timetableSlot.set × 主人：非 Google 登入 → deny
+    # Subtest: timetableChange.set × 主人：非 Google 登入 → deny
+    ok 81 - timetableChange.set × 主人：非 Google 登入 → deny
+    # Subtest: class.create × 管理者：白名單已撤銷 → deny
+    ok 82 - class.create × 管理者：白名單已撤銷 → deny
+    # Subtest: class.update × 管理者：白名單已撤銷 → deny
+    ok 83 - class.update × 管理者：白名單已撤銷 → deny
+    # Subtest: class.archive × 管理者：白名單已撤銷 → deny
+    ok 84 - class.archive × 管理者：白名單已撤銷 → deny
+    # Subtest: roster.add × 管理者：白名單已撤銷 → deny
+    ok 85 - roster.add × 管理者：白名單已撤銷 → deny
+    # Subtest: roster.deactivate × 管理者：白名單已撤銷 → deny
+    ok 86 - roster.deactivate × 管理者：白名單已撤銷 → deny
+    # Subtest: roster.changeSeat × 管理者：白名單已撤銷 → deny
+    ok 87 - roster.changeSeat × 管理者：白名單已撤銷 → deny
+    # Subtest: schedule.update × 管理者：白名單已撤銷 → deny
+    ok 88 - schedule.update × 管理者：白名單已撤銷 → deny
+    # Subtest: timetableSlot.set × 管理者：白名單已撤銷 → deny
+    ok 89 - timetableSlot.set × 管理者：白名單已撤銷 → deny
+    # Subtest: timetableChange.set × 管理者：白名單已撤銷 → deny
+    ok 90 - timetableChange.set × 管理者：白名單已撤銷 → deny
+    # Subtest: class.create × 管理者：帳號已停用 → deny
+    ok 91 - class.create × 管理者：帳號已停用 → deny
+    # Subtest: class.update × 管理者：帳號已停用 → deny
+    ok 92 - class.update × 管理者：帳號已停用 → deny
+    # Subtest: class.archive × 管理者：帳號已停用 → deny
+    ok 93 - class.archive × 管理者：帳號已停用 → deny
+    # Subtest: roster.add × 管理者：帳號已停用 → deny
+    ok 94 - roster.add × 管理者：帳號已停用 → deny
+    # Subtest: roster.deactivate × 管理者：帳號已停用 → deny
+    ok 95 - roster.deactivate × 管理者：帳號已停用 → deny
+    # Subtest: roster.changeSeat × 管理者：帳號已停用 → deny
+    ok 96 - roster.changeSeat × 管理者：帳號已停用 → deny
+    # Subtest: schedule.update × 管理者：帳號已停用 → deny
+    ok 97 - schedule.update × 管理者：帳號已停用 → deny
+    # Subtest: timetableSlot.set × 管理者：帳號已停用 → deny
+    ok 98 - timetableSlot.set × 管理者：帳號已停用 → deny
+    # Subtest: timetableChange.set × 管理者：帳號已停用 → deny
+    ok 99 - timetableChange.set × 管理者：帳號已停用 → deny
+    # Subtest: class.create × 未登入 → deny
+    ok 100 - class.create × 未登入 → deny
+    # Subtest: class.update × 未登入 → deny
+    ok 101 - class.update × 未登入 → deny
+    # Subtest: class.archive × 未登入 → deny
+    ok 102 - class.archive × 未登入 → deny
+    # Subtest: roster.add × 未登入 → deny
+    ok 103 - roster.add × 未登入 → deny
+    # Subtest: roster.deactivate × 未登入 → deny
+    ok 104 - roster.deactivate × 未登入 → deny
+    # Subtest: roster.changeSeat × 未登入 → deny
+    ok 105 - roster.changeSeat × 未登入 → deny
+    # Subtest: schedule.update × 未登入 → deny
+    ok 106 - schedule.update × 未登入 → deny
+    # Subtest: timetableSlot.set × 未登入 → deny
+    ok 107 - timetableSlot.set × 未登入 → deny
+    # Subtest: timetableChange.set × 未登入 → deny
+    ok 108 - timetableChange.set × 未登入 → deny
+ok 12 - 權限矩陣：空間命令（WS-SC01）
+# Subtest: 權限矩陣：平台管理命令
+    # Subtest: allowlist.add × 空間主人（sc01） → deny
+    ok 1 - allowlist.add × 空間主人（sc01） → deny
+    # Subtest: allowlist.revoke × 空間主人（sc01） → deny
+    ok 2 - allowlist.revoke × 空間主人（sc01） → deny
+    # Subtest: principal.disable × 空間主人（sc01） → deny
+    ok 3 - principal.disable × 空間主人（sc01） → deny
+    # Subtest: allowlist.add × 其他老師（a17） → deny
+    ok 4 - allowlist.add × 其他老師（a17） → deny
+    # Subtest: allowlist.revoke × 其他老師（a17） → deny
+    ok 5 - allowlist.revoke × 其他老師（a17） → deny
+    # Subtest: principal.disable × 其他老師（a17） → deny
+    ok 6 - principal.disable × 其他老師（a17） → deny
+    # Subtest: allowlist.add × 未建班老師（nobody） → deny
+    ok 7 - allowlist.add × 未建班老師（nobody） → deny
+    # Subtest: allowlist.revoke × 未建班老師（nobody） → deny
+    ok 8 - allowlist.revoke × 未建班老師（nobody） → deny
+    # Subtest: principal.disable × 未建班老師（nobody） → deny
+    ok 9 - principal.disable × 未建班老師（nobody） → deny
+    # Subtest: allowlist.add × 平台管理者（admin） → allow
+    ok 10 - allowlist.add × 平台管理者（admin） → allow
+    # Subtest: allowlist.revoke × 平台管理者（admin） → allow
+    ok 11 - allowlist.revoke × 平台管理者（admin） → allow
+    # Subtest: principal.disable × 平台管理者（admin） → allow
+    ok 12 - principal.disable × 平台管理者（admin） → allow
+    # Subtest: allowlist.add × 未開通（stranger） → deny
+    ok 13 - allowlist.add × 未開通（stranger） → deny
+    # Subtest: allowlist.revoke × 未開通（stranger） → deny
+    ok 14 - allowlist.revoke × 未開通（stranger） → deny
+    # Subtest: principal.disable × 未開通（stranger） → deny
+    ok 15 - principal.disable × 未開通（stranger） → deny
+    # Subtest: allowlist.add × 主人：白名單已撤銷 → deny
+    ok 16 - allowlist.add × 主人：白名單已撤銷 → deny
+    # Subtest: allowlist.revoke × 主人：白名單已撤銷 → deny
+    ok 17 - allowlist.revoke × 主人：白名單已撤銷 → deny
+    # Subtest: principal.disable × 主人：白名單已撤銷 → deny
+    ok 18 - principal.disable × 主人：白名單已撤銷 → deny
+    # Subtest: allowlist.add × 主人：帳號已停用 → deny
+    ok 19 - allowlist.add × 主人：帳號已停用 → deny
+    # Subtest: allowlist.revoke × 主人：帳號已停用 → deny
+    ok 20 - allowlist.revoke × 主人：帳號已停用 → deny
+    # Subtest: principal.disable × 主人：帳號已停用 → deny
+    ok 21 - principal.disable × 主人：帳號已停用 → deny
+    # Subtest: allowlist.add × 主人：email 未驗證 → deny
+    ok 22 - allowlist.add × 主人：email 未驗證 → deny
+    # Subtest: allowlist.revoke × 主人：email 未驗證 → deny
+    ok 23 - allowlist.revoke × 主人：email 未驗證 → deny
+    # Subtest: principal.disable × 主人：email 未驗證 → deny
+    ok 24 - principal.disable × 主人：email 未驗證 → deny
+    # Subtest: allowlist.add × 主人：非 Google 登入 → deny
+    ok 25 - allowlist.add × 主人：非 Google 登入 → deny
+    # Subtest: allowlist.revoke × 主人：非 Google 登入 → deny
+    ok 26 - allowlist.revoke × 主人：非 Google 登入 → deny
+    # Subtest: principal.disable × 主人：非 Google 登入 → deny
+    ok 27 - principal.disable × 主人：非 Google 登入 → deny
+    # Subtest: allowlist.add × 管理者：白名單已撤銷 → deny
+    ok 28 - allowlist.add × 管理者：白名單已撤銷 → deny
+    # Subtest: allowlist.revoke × 管理者：白名單已撤銷 → deny
+    ok 29 - allowlist.revoke × 管理者：白名單已撤銷 → deny
+    # Subtest: principal.disable × 管理者：白名單已撤銷 → deny
+    ok 30 - principal.disable × 管理者：白名單已撤銷 → deny
+    # Subtest: allowlist.add × 管理者：帳號已停用 → deny
+    ok 31 - allowlist.add × 管理者：帳號已停用 → deny
+    # Subtest: allowlist.revoke × 管理者：帳號已停用 → deny
+    ok 32 - allowlist.revoke × 管理者：帳號已停用 → deny
+    # Subtest: principal.disable × 管理者：帳號已停用 → deny
+    ok 33 - principal.disable × 管理者：帳號已停用 → deny
+    # Subtest: allowlist.add × 未登入 → deny
+    ok 34 - allowlist.add × 未登入 → deny
+    # Subtest: allowlist.revoke × 未登入 → deny
+    ok 35 - allowlist.revoke × 未登入 → deny
+    # Subtest: principal.disable × 未登入 → deny
+    ok 36 - principal.disable × 未登入 → deny
+ok 13 - 權限矩陣：平台管理命令
+# Subtest: 收據讀取
+    # Subtest: 允許：主人讀自己的收據（查詢結果）
+    ok 1 - 允許：主人讀自己的收據（查詢結果）
+    # Subtest: 允許：主人讀自己空間中不存在的收據，得到「不存在」
+    ok 2 - 允許：主人讀自己空間中不存在的收據，得到「不存在」
+    # Subtest: 拒絕：其他已開通老師讀別人空間中不存在的收據（不透露「不存在」）
+    ok 3 - 拒絕：其他已開通老師讀別人空間中不存在的收據（不透露「不存在」）
+    # Subtest: 拒絕：未開通、未登入帳號讀任何收據
+    ok 4 - 拒絕：未開通、未登入帳號讀任何收據
+    # Subtest: 拒絕：別人讀我的收據（其他老師、平台管理者）
+    ok 5 - 拒絕：別人讀我的收據（其他老師、平台管理者）
+    # Subtest: 拒絕：主人空間中不屬於自己的收據（principalId 是別人）
+    ok 6 - 拒絕：主人空間中不屬於自己的收據（principalId 是別人）
+    # Subtest: 拒絕：白名單被撤銷或帳號被停用後讀自己先前的收據（「目前無法存取」，SPEC §5 第 11 項）
+    ok 7 - 拒絕：白名單被撤銷或帳號被停用後讀自己先前的收據（「目前無法存取」，SPEC §5 第 11 項）
+    # Subtest: 拒絕：第一次登入、尚未建立空間時讀收據（網頁改以 principal 是否存在判斷是否已建立）
+    ok 8 - 拒絕：第一次登入、尚未建立空間時讀收據（網頁改以 principal 是否存在判斷是否已建立）
+    # Subtest: 允許：平台管理者讀自己空間中的管理操作收據
+    ok 9 - 允許：平台管理者讀自己空間中的管理操作收據
+    # Subtest: 拒絕：列出收據；讀事件、稽核、修訂
+    ok 10 - 拒絕：列出收據；讀事件、稽核、修訂
+ok 14 - 收據讀取
+# Subtest: 交易流程（ARCHITECTURE §6 網頁端流程）
+    # Subtest: 交易中先讀收據與目標，再寫入，可以成功
+    ok 1 - 交易中先讀收據與目標，再寫入，可以成功
+ok 15 - 交易流程（ARCHITECTURE §6 網頁端流程）
+# Subtest: REV-001 名冊收據必須反向驗證所有學生與在籍都在同一批寫入建立
+    # Subtest: 對照：完整的 3 人批次可以送出
+    ok 1 - 對照：完整的 3 人批次可以送出
+    # Subtest: 缺少一位學生文件時拒絕
+    ok 2 - 缺少一位學生文件時拒絕
+    # Subtest: 缺少一筆在籍文件時拒絕
+    ok 3 - 缺少一筆在籍文件時拒絕
+    # Subtest: 缺少一部分名冊（學生與在籍都少一組）時拒絕
+    ok 4 - 缺少一部分名冊（學生與在籍都少一組）時拒絕
+    # Subtest: 完全沒有學生與在籍文件時拒絕
+    ok 5 - 完全沒有學生與在籍文件時拒絕
+    # Subtest: 同一批中學生 ID 重複時拒絕
+    ok 6 - 同一批中學生 ID 重複時拒絕
+    # Subtest: 同一批中在籍 ID 重複時拒絕
+    ok 7 - 同一批中在籍 ID 重複時拒絕
+    # Subtest: 同一批中座號重複時拒絕
+    ok 8 - 同一批中座號重複時拒絕
+    # Subtest: 學生 ID 已存在、且姓名與 items 相同（不是這次建立）時拒絕
+    ok 9 - 學生 ID 已存在、且姓名與 items 相同（不是這次建立）時拒絕
+    # Subtest: 同一批中學生 ID 重複、且姓名相同時拒絕
+    ok 10 - 同一批中學生 ID 重複、且姓名相同時拒絕
+    # Subtest: 學生 ID 已存在（不是這次建立）時拒絕
+    ok 11 - 學生 ID 已存在（不是這次建立）時拒絕
+ok 16 - REV-001 名冊收據必須反向驗證所有學生與在籍都在同一批寫入建立
+# Subtest: REV-002 收據 intent 必須涵蓋完整業務輸入，且與實際提交一致
+    # Subtest: workspace.bootstrap：displayName
+    ok 1 - workspace.bootstrap：displayName
+    # Subtest: allowlist.add：note
+    ok 2 - allowlist.add：note
+    # Subtest: roster.add：學生姓名
+    ok 3 - roster.add：學生姓名
+    # Subtest: schedule.update：periodsByWeekday、reviewTime
+    ok 4 - schedule.update：periodsByWeekday、reviewTime
+    # Subtest: timetableSlot.set：classId、subject、status
+    ok 5 - timetableSlot.set：classId、subject、status
+    # Subtest: timetableChange.set：action、classId、subject、note、status
+    ok 6 - timetableChange.set：action、classId、subject、note、status
+    # Subtest: 同一 operationId、相同版本、不同業務輸入：兩份收據的 intent 不同（M2 才能判定 OPERATION_REUSE_MISMATCH），第二份被拒
+    ok 7 - 同一 operationId、相同版本、不同業務輸入：兩份收據的 intent 不同（M2 才能判定 OPERATION_REUSE_MISMATCH），第二份被拒
+ok 17 - REV-002 收據 intent 必須涵蓋完整業務輸入，且與實際提交一致
+# Subtest: REV-003 課表格子與調課的結構（負責人決定：每格／每筆一份文件）
+    # Subtest: 同一節次只能有一筆調課：再設定是更新同一份文件，不會多一筆
+    ok 1 - 同一節次只能有一筆調課：再設定是更新同一份文件，不會多一筆
+    # Subtest: 課表格子缺少科目時拒絕
+    ok 2 - 課表格子缺少科目時拒絕
+    # Subtest: 課表格子放別人的班時拒絕
+    ok 3 - 課表格子放別人的班時拒絕
+ok 18 - REV-003 課表格子與調課的結構（負責人決定：每格／每筆一份文件）
+# Subtest: REV-004 同一批寫入中封存班級＋修改名冊
+    # Subtest: 封存與新增學生放在同一批時拒絕
+    ok 1 - 封存與新增學生放在同一批時拒絕
+    # Subtest: 封存與停用學生放在同一批時拒絕
+    ok 2 - 封存與停用學生放在同一批時拒絕
+ok 19 - REV-004 同一批寫入中封存班級＋修改名冊
+# Subtest: REV-005 修訂文件唯一性與欄位清單
+    # Subtest: 同一操作另建 revisions/02（非標準 ID）時拒絕
+    ok 1 - 同一操作另建 revisions/02（非標準 ID）時拒絕
+    # Subtest: 只建 revisions/02、沒有標準的 revisions/2 時拒絕
+    ok 2 - 只建 revisions/02、沒有標準的 revisions/2 時拒絕
+    # Subtest: changedFields 有重複欄位時拒絕
+    ok 3 - changedFields 有重複欄位時拒絕
+ok 20 - REV-005 修訂文件唯一性與欄位清單
+# Subtest: REV-006 平台管理者的教師能力（負責人決定：能力疊加；D-39）
+    # Subtest: 平台管理者可以在自己的空間建班（自己的班級資料）
+    ok 1 - 平台管理者可以在自己的空間建班（自己的班級資料）
+    # Subtest: 平台管理者仍讀不到、寫不到別人的空間（D-06）
+    ok 2 - 平台管理者仍讀不到、寫不到別人的空間（D-06）
+ok 21 - REV-006 平台管理者的教師能力（負責人決定：能力疊加；D-39）
+# Subtest: 名冊讀取
+    # Subtest: 允許：擁有者讀學生、在籍、名冊版本
+    ok 1 - 允許：擁有者讀學生、在籍、名冊版本
+    # Subtest: 拒絕：平台管理者、其他老師讀名冊
+    ok 2 - 拒絕：平台管理者、其他老師讀名冊
+ok 22 - 名冊讀取
+# Subtest: roster.add（匯入、貼上、新增學生）
+    # Subtest: 拒絕：其他老師修改名冊
+    ok 1 - 拒絕：其他老師修改名冊
+    # Subtest: 拒絕：在籍的座號與收據不符、學生不在收據中
+    ok 2 - 拒絕：在籍的座號與收據不符、學生不在收據中
+    # Subtest: 拒絕：在籍放到其他班（包括別人的班）
+    ok 3 - 拒絕：在籍放到其他班（包括別人的班）
+    # Subtest: 拒絕：座號 0 或非整數、姓名空白、學生 ID 格式錯誤
+    ok 4 - 拒絕：座號 0 或非整數、姓名空白、學生 ID 格式錯誤
+    # Subtest: 拒絕：在籍指向這次沒有建立的學生（REV-001 修正後；先前為已知限制）
+    ok 5 - 拒絕：在籍指向這次沒有建立的學生（REV-001 修正後；先前為已知限制）
+    # Subtest: 拒絕：收據的名單筆數與項目不符、來源不在清單
+    ok 6 - 拒絕：收據的名單筆數與項目不符、來源不在清單
+    # Subtest: 拒絕：用過期的名冊版本送出（另一個分頁已匯入）
+    ok 7 - 拒絕：用過期的名冊版本送出（另一個分頁已匯入）
+    # Subtest: 拒絕：直接新增、修改、停用學生（不經樣板）
+    ok 8 - 拒絕：直接新增、修改、停用學生（不經樣板）
+ok 23 - roster.add（匯入、貼上、新增學生）
+# Subtest: roster.deactivate、roster.changeSeat
+    # Subtest: 拒絕：其他老師停用學生、調整座號
+    ok 1 - 拒絕：其他老師停用學生、調整座號
+    # Subtest: 拒絕：停用其他班的在籍；停用已停用的在籍；停用時改座號
+    ok 2 - 拒絕：停用其他班的在籍；停用已停用的在籍；停用時改座號
+    # Subtest: 拒絕：調整座號時換成別的學生、新在籍座號與收據不符、沒有結束舊在籍
+    ok 3 - 拒絕：調整座號時換成別的學生、新在籍座號與收據不符、沒有結束舊在籍
+    # Subtest: 名冊修訂記錄名冊版本的前後
+    ok 4 - 名冊修訂記錄名冊版本的前後
+ok 24 - roster.deactivate、roster.changeSeat
+# Subtest: 讀取：只有空間主人
+    # Subtest: 允許：主人讀節次設定、課表、調課
+    ok 1 - 允許：主人讀節次設定、課表、調課
+    # Subtest: 拒絕：其他老師、平台管理者讀；列出 settings
+    ok 2 - 拒絕：其他老師、平台管理者讀；列出 settings
+ok 25 - 讀取：只有空間主人
+# Subtest: schedule.update
+    # Subtest: 拒絕：寫入別人的空間
+    ok 1 - 拒絕：寫入別人的空間
+    # Subtest: 拒絕：節數超出範圍、上午最後一節大於節數、星期鍵不合法、多欄位
+    ok 2 - 拒絕：節數超出範圍、上午最後一節大於節數、星期鍵不合法、多欄位
+    # Subtest: 拒絕：批改時間格式錯誤
+    ok 3 - 拒絕：批改時間格式錯誤
+    # Subtest: 拒絕：文件 ID 不是 schedule；直接寫入
+    ok 4 - 拒絕：文件 ID 不是 schedule；直接寫入
+    # Subtest: 拒絕：過期版本（另一個分頁已修改）
+    ok 5 - 拒絕：過期版本（另一個分頁已修改）
+ok 26 - schedule.update
+# Subtest: timetableSlot.set（每格一份文件）
+    # Subtest: 允許：新增、改班級與科目、移除、再填回
+    ok 1 - 允許：新增、改班級與科目、移除、再填回
+    # Subtest: 允許：7 天 × 10 節的最後一格、seed 課表的修改
+    ok 2 - 允許：7 天 × 10 節的最後一格、seed 課表的修改
+    # Subtest: 拒絕：寫入別人的空間；放別人的班；放不存在或已封存的班
+    ok 3 - 拒絕：寫入別人的空間；放別人的班；放不存在或已封存的班
+    # Subtest: 拒絕：格子鍵不合法（星期 8、節次 11、節次 0、格式錯誤）
+    ok 4 - 拒絕：格子鍵不合法（星期 8、節次 11、節次 0、格式錯誤）
+    # Subtest: 拒絕：缺科目、科目空白或過長、classId 格式錯誤、移除時仍有班級
+    ok 5 - 拒絕：缺科目、科目空白或過長、classId 格式錯誤、移除時仍有班級
+    # Subtest: 拒絕：學期格式錯誤；文件 termId／slotKey 與路徑不符；多欄位
+    ok 6 - 拒絕：學期格式錯誤；文件 termId／slotKey 與路徑不符；多欄位
+    # Subtest: 拒絕：過期版本；刪除
+    ok 7 - 拒絕：過期版本；刪除
+    # Subtest: 修訂記錄前後的格子
+    ok 8 - 修訂記錄前後的格子
+ok 27 - timetableSlot.set（每格一份文件）
+# Subtest: timetableChange.set（每節一份文件）
+    # Subtest: 允許：換班、取消、加課、撤回、再設定；同一天 10 節都有調課
+    ok 1 - 允許：換班、取消、加課、撤回、再設定；同一天 10 節都有調課
+    # Subtest: 同一節次只有一份文件（REV-003）：再設定是更新同一份，不會多一筆
+    ok 2 - 同一節次只有一份文件（REV-003）：再設定是更新同一份，不會多一筆
+    # Subtest: 拒絕：寫入別人的空間；別人的班；已封存的班
+    ok 3 - 拒絕：寫入別人的空間；別人的班；已封存的班
+    # Subtest: 拒絕：節次 0／11／非整數、動作不在清單、取消卻有班級、加課沒有班級、撤回卻有內容、備註過長
+    ok 4 - 拒絕：節次 0／11／非整數、動作不在清單、取消卻有班級、加課沒有班級、撤回卻有內容、備註過長
+    # Subtest: 拒絕：文件 period 與路徑不符、period 是字串
+    ok 5 - 拒絕：文件 period 與路徑不符、period 是字串
+    # Subtest: 允許：各月最後一天與 2 月 29 日（閏年由網頁端檢查）
+    ok 6 - 允許：各月最後一天與 2 月 29 日（閏年由網頁端檢查）
+    # Subtest: 拒絕：日期格式錯誤、不存在的日期、文件 date 與路徑不符
+    ok 7 - 拒絕：日期格式錯誤、不存在的日期、文件 date 與路徑不符
+    # Subtest: 拒絕：刪除調課
+    ok 8 - 拒絕：刪除調課
+ok 28 - timetableChange.set（每節一份文件）
+# Subtest: 樣板：少一份文件
+    # Subtest: 對照：完整的操作可以送出
+    ok 1 - 對照：完整的操作可以送出
+    # Subtest: 缺少收據時拒絕
+    ok 2 - 缺少收據時拒絕
+    # Subtest: 缺少事件時拒絕
+    ok 3 - 缺少事件時拒絕
+    # Subtest: 缺少稽核時拒絕
+    ok 4 - 缺少稽核時拒絕
+    # Subtest: 缺少修訂時拒絕
+    ok 5 - 缺少修訂時拒絕
+    # Subtest: 缺少目標文件時拒絕
+    ok 6 - 缺少目標文件時拒絕
+    # Subtest: 第一次登入時缺少個人空間時拒絕
+    ok 7 - 第一次登入時缺少個人空間時拒絕
+    # Subtest: 調整座號時缺少新在籍時拒絕
+    ok 8 - 調整座號時缺少新在籍時拒絕
+ok 29 - 樣板：少一份文件
+# Subtest: 樣板：版本
+    # Subtest: 版本跳號（+2）時拒絕
+    ok 1 - 版本跳號（+2）時拒絕
+    # Subtest: 收據 currentVersion 與目標不符時拒絕
+    ok 2 - 收據 currentVersion 與目標不符時拒絕
+    # Subtest: 收據 expectedVersion 不是目前版本（過期內容）時拒絕
+    ok 3 - 收據 expectedVersion 不是目前版本（過期內容）時拒絕
+    # Subtest: 修訂編號與新版本不符時拒絕
+    ok 4 - 修訂編號與新版本不符時拒絕
+ok 30 - 樣板：版本
+# Subtest: 樣板：修訂內容
+    # Subtest: before 與寫入前不符時拒絕
+    ok 1 - before 與寫入前不符時拒絕
+    # Subtest: after 與寫入後不符時拒絕
+    ok 2 - after 與寫入後不符時拒絕
+    # Subtest: changedFields 漏列時拒絕
+    ok 3 - changedFields 漏列時拒絕
+ok 31 - 樣板：修訂內容
+# Subtest: 樣板：白名單外欄位與命令不符
+    # Subtest: 修改班級時改到 createdAt 時拒絕
+    ok 1 - 修改班級時改到 createdAt 時拒絕
+    # Subtest: 目標多一個未定義欄位時拒絕
+    ok 2 - 目標多一個未定義欄位時拒絕
+    # Subtest: 收據多一個未定義欄位時拒絕
+    ok 3 - 收據多一個未定義欄位時拒絕
+    # Subtest: 收據命令（class.archive）與實際修改（改名）不符時拒絕
+    ok 4 - 收據命令（class.archive）與實際修改（改名）不符時拒絕
+    # Subtest: 收據 intent 與實際修改不符時拒絕
+    ok 5 - 收據 intent 與實際修改不符時拒絕
+    # Subtest: 事件或稽核內容與收據不符時拒絕
+    ok 6 - 事件或稽核內容與收據不符時拒絕
+    # Subtest: operationId 不是 UUID v4 時拒絕
+    ok 7 - operationId 不是 UUID v4 時拒絕
+    # Subtest: 收據放在其他空間時拒絕
+    ok 8 - 收據放在其他空間時拒絕
+ok 32 - 樣板：白名單外欄位與命令不符
+# Subtest: 樣板：偽造身分
+    # Subtest: 收據 principalId 是別人時拒絕
+    ok 1 - 收據 principalId 是別人時拒絕
+    # Subtest: updatedBy 是別人時拒絕
+    ok 2 - updatedBy 是別人時拒絕
+    # Subtest: 稽核 principalId 是別人時拒絕
+    ok 3 - 稽核 principalId 是別人時拒絕
+    # Subtest: 別人送出擁有者組好的操作時拒絕
+    ok 4 - 別人送出擁有者組好的操作時拒絕
+ok 33 - 樣板：偽造身分
+# Subtest: 樣板：重送與重放
+    # Subtest: 同一個 operationId 不能提交第二次（收據只能建立一次）
+    ok 1 - 同一個 operationId 不能提交第二次（收據只能建立一次）
+    # Subtest: 只改目標並指向先前的收據（重放）時拒絕
+    ok 2 - 只改目標並指向先前的收據（重放）時拒絕
+    # Subtest: 收據、事件、稽核、修訂建立後不能修改
+    ok 3 - 收據、事件、稽核、修訂建立後不能修改
+ok 34 - 樣板：重送與重放
+# Subtest: 樣板：刪除一律拒絕
+    # Subtest: 擁有者不能刪除任何文件
+    ok 1 - 擁有者不能刪除任何文件
+    # Subtest: 平台管理者不能刪除白名單、人員
+    ok 2 - 平台管理者不能刪除白名單、人員
+ok 35 - 樣板：刪除一律拒絕
+# Subtest: 樣板：直接寫入（不經樣板）一律拒絕
+    # Subtest: 擁有者直接改班級名稱
+    ok 1 - 擁有者直接改班級名稱
+    # Subtest: 直接建立收據、事件、稽核
+    ok 2 - 直接建立收據、事件、稽核
+ok 36 - 樣板：直接寫入（不經樣板）一律拒絕
+# Subtest: 寫入他人空間、自稱平台管理者
+    # Subtest: 其他老師送出別人空間的每一種操作都被拒絕
+    ok 1 - 其他老師送出別人空間的每一種操作都被拒絕
+    # Subtest: 把收據、事件、稽核放在自己的空間，目標卻是別人的班級
+    ok 2 - 把收據、事件、稽核放在自己的空間，目標卻是別人的班級
+    # Subtest: 直接寫入別人空間的文件
+    ok 3 - 直接寫入別人空間的文件
+    # Subtest: 自稱平台管理者：自己建立 platformAdmins、把自己的白名單標成平台管理者
+    ok 4 - 自稱平台管理者：自己建立 platformAdmins、把自己的白名單標成平台管理者
+ok 37 - 寫入他人空間、自稱平台管理者
+# tests 308
+# suites 37
+# pass 308
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 45356.283514

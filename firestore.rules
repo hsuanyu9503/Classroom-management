@@ -1,11 +1,853 @@
 rules_version = '2';
 
-// M0 骨架：全部拒絕。
-// 授權函式、白名單、個人空間與受控寫入樣板在 M1 加入（docs/ARCHITECTURE.md §5、§6）。
+// Classroom Management｜Firestore Security Rules（W1-A，M1）
+// 依據：docs/ARCHITECTURE.md §4（資料模型）、§5（權限，D-33 班級不共用）、§6（受控寫入樣板）。
+//
+// 原則
+// - 只有一條授權規則：owner(w)＝已開通、未停用、且是 workspaces/{w} 的主人（ARCHITECTURE §5.2）。
+//   不是主人一律拒絕；沒有成員、邀請或任何跨空間的讀取路徑（D-33）。
+// - 預設全部拒絕；任何文件的 delete 一律拒絕。
+// - 正式修改只能透過「受控寫入樣板」：同一批寫入（交易或批次）中，
+//   目標文件＋revision＋operationReceipt＋event＋auditLog 一起寫入，彼此以 getAfter() 互相驗證。
+//   收據是樞紐：目標文件指向收據（lastOperationId），收據再驗證目標、revision、event、audit 都在同一批寫入中。
+//   「在同一批寫入中」以 committedAt／updatedAt == request.time 證明。
+// - 平台管理者的管理權限只有 allowlist 與 principals.status；沒有讀寫其他老師空間的路徑（D-06）。
+//   平台管理者在自己的個人空間與一般老師相同，可以使用教師功能（D-39 能力疊加）。
+// - 上限（Emulator 實測）：一個請求最多存取 20 份「不同」文件（同一路徑重複存取不重算）；
+//   每份文件的規則最多評估 1000 個運算式。每個規則依 commandType 或新狀態分派到單一分支。
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if false;
+
+    // ───────────────────────── 常數 ─────────────────────────
+
+    function roles() { return ['homeroom_teacher', 'subject_teacher']; }
+    // 一個 roster.add 最多 4 人（REV-001，Emulator 實測，見 test/rules/limits.test.js）：
+    // 收據逐筆 getAfter 在籍、在籍再 getAfter 學生；5 人時收據規則超過每份文件 1000 個運算式。
+    // 存取份數：整個請求固定 9 份＋每人 2 份 ≤ 20；收據 4＋N ≤ 10；在籍 6 ≤ 10。
+    function maxRosterBatch() { return 4; }
+    function maxPeriods() { return 10; }
+    function weekdays() { return ['1', '2', '3', '4', '5', '6', '7']; }  // ISO：1＝星期一…7＝星期日
+    function periodKeys() { return ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']; }
+
+    // 課表格子的鍵：「{星期}-{節次}」，星期 1–7、節次 1–10
+    function slotKeys() {
+      return ['1-1', '1-2', '1-3', '1-4', '1-5', '1-6', '1-7', '1-8', '1-9', '1-10',
+              '2-1', '2-2', '2-3', '2-4', '2-5', '2-6', '2-7', '2-8', '2-9', '2-10',
+              '3-1', '3-2', '3-3', '3-4', '3-5', '3-6', '3-7', '3-8', '3-9', '3-10',
+              '4-1', '4-2', '4-3', '4-4', '4-5', '4-6', '4-7', '4-8', '4-9', '4-10',
+              '5-1', '5-2', '5-3', '5-4', '5-5', '5-6', '5-7', '5-8', '5-9', '5-10',
+              '6-1', '6-2', '6-3', '6-4', '6-5', '6-6', '6-7', '6-8', '6-9', '6-10',
+              '7-1', '7-2', '7-3', '7-4', '7-5', '7-6', '7-7', '7-8', '7-9', '7-10'];
+    }
+
+    // ───────────────────────── 路徑 ─────────────────────────
+
+    function docs() { return '/databases/' + database + '/documents/'; }
+    function allowlistPath(e) { return /databases/$(database)/documents/allowlist/$(e); }
+    function principalPath(u) { return /databases/$(database)/documents/principals/$(u); }
+    function adminPath(u) { return /databases/$(database)/documents/platformAdmins/$(u); }
+    function wsPath(w) { return /databases/$(database)/documents/workspaces/$(w); }
+    function classPath(w, c) { return /databases/$(database)/documents/workspaces/$(w)/classes/$(c); }
+    function enrollmentPath(w, en) { return /databases/$(database)/documents/workspaces/$(w)/enrollments/$(en); }
+    function studentPath(w, s) { return /databases/$(database)/documents/workspaces/$(w)/students/$(s); }
+    function receiptPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/operationReceipts/$(op); }
+    function eventPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/events/$(op); }
+    function auditPath(w, op) { return /databases/$(database)/documents/workspaces/$(w)/auditLog/$(op); }
+
+    // 收據的 targetId：top-level 目標（principal、allowlist）相對於資料庫根目錄，其他相對於 workspaces/{w}/。
+    function isTopLevelTarget(targetType) { return targetType in ['principal', 'allowlist']; }
+    function targetPathOf(w, r) {
+      return isTopLevelTarget(r.targetType)
+        ? path(docs() + r.targetId)
+        : path(docs() + 'workspaces/' + w + '/' + r.targetId);
+    }
+    function revisionPathOf(w, r) {
+      return isTopLevelTarget(r.targetType)
+        ? path(docs() + r.targetId + '/revisions/' + string(r.currentVersion))
+        : path(docs() + 'workspaces/' + w + '/' + r.targetId + '/revisions/' + string(r.currentVersion));
+    }
+
+    // ───────────────────────── 身分（ARCHITECTURE §5.2） ─────────────────────────
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function emailKey() { return request.auth.token.email.lower(); }
+
+    // Google 登入、email 已驗證（SPEC §4.2 第 1 點）
+    function verifiedGoogle() {
+      return signedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function allowlistEntry() { return get(allowlistPath(emailKey())).data; }
+
+    // 白名單內（allowlist/{emailLower}.status == 'active'）
+    // 只用 get()：文件不存在時運算錯誤＝拒絕。不搭配 exists()，因為 exists 與 get 對同一路徑分開計入
+    // 存取上限（Emulator 實測），owner(w) 會從 3 次變成 6 次。
+    function allowed() {
+      return verifiedGoogle() && allowlistEntry().status == 'active';
+    }
+
+    function principal() { return get(principalPath(uid())).data; }
+
+    function activePrincipal() { return principal().status == 'active'; }
+
+    function user() { return allowed() && activePrincipal(); }
+
+    // 唯一的授權規則：空間主人
+    function owner(w) {
+      return user() && get(wsPath(w)).data.ownerUid == uid();
+    }
+
+    // 平台管理者：platformAdmins/{uid} 存在，且自己的白名單項目標記 platformAdmin（兩者都只能由本機管理程式設定）
+    function isAdmin() {
+      return user()
+        && exists(adminPath(uid()))
+        && allowlistEntry().get('platformAdmin', false) == true;
+    }
+
+    // 使用者自己的個人空間（收據放在這裡：建立個人空間、管理者操作）
+    function actorHome() { return getAfter(principalPath(uid())).data.homeWorkspaceId; }
+
+    // 以寫入後的狀態判斷：同一批寫入中封存班級，名冊修改也會被拒（REV-004）
+    function classActive(w, c) { return getAfter(classPath(w, c)).data.status == 'active'; }
+
+    // ───────────────────────── 欄位檢查 ─────────────────────────
+
+    function d() { return request.resource.data; }
+    function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function exactKeys(keys) { return d().keys().hasAll(keys) && d().keys().hasOnly(keys); }
+    function mapExactKeys(m, keys) { return m.keys().hasAll(keys) && m.keys().hasOnly(keys); }
+    function onlyChanged(keys) { return changedKeys().hasOnly(keys); }
+
+    function nonBlank(s, maxLen) {
+      return s is string && s.size() >= 1 && s.size() <= maxLen && s.matches('.*\\S.*');
+    }
+    function validId(s) { return s is string && s.matches('^[A-Za-z0-9_-]{1,64}$'); }
+    function validTermId(s) { return s is string && s.matches('^[0-9]{3}-[12]$'); }
+    // YYYY-MM-DD，各月天數正確；2 月一律允許 29 日（閏年由網頁端檢查）
+    function validDate(s) {
+      return s is string
+        && s.matches('^[0-9]{4}-((0[13578]|1[02])-(0[1-9]|[12][0-9]|3[01])|(0[469]|11)-(0[1-9]|[12][0-9]|30)|02-(0[1-9]|1[0-9]|2[0-9]))$');
+    }
+    function validEmailKey(e) {
+      return e is string && e.size() <= 254 && e == e.lower() && e.matches('^[a-z0-9._%+-]+@[a-z0-9-]+(\\.[a-z0-9-]+)+$');
+    }
+    function validOpId(op) {
+      return op.matches('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+    }
+
+    // 每次寫入：lastOperationId 指向本次操作；updatedAt／updatedBy 證明是本請求、本人寫入
+    function stamped() {
+      return d().lastOperationId is string
+        && d().updatedAt == request.time
+        && d().updatedBy == uid();
+    }
+    function versionNext() { return d().version == resource.data.version + 1; }
+    function created() { return d().version == 1; }
+
+    // 本次操作的收據（lastOperationId），並確認是本請求、本人建立
+    function opIn(w) { return getAfter(receiptPath(w, d().lastOperationId)).data; }
+    function opOk(r, type, targetType, targetId) {
+      return r.committedAt == request.time
+        && r.principalId == uid()
+        && r.commandType == type
+        && r.targetType == targetType
+        && r.targetId == targetId;
+    }
+    function opCreates(r) { return r.expectedVersion == 0; }
+    function opUpdates(r) { return r.expectedVersion == resource.data.version; }
+
+    // ───────────────────────── 平台：管理者、白名單、人員 ─────────────────────────
+
+    match /platformAdmins/{u} {
+      allow get: if signedIn() && u == uid();
+      allow list, write: if false;
+    }
+
+    match /allowlist/{e} {
+      allow get: if (verifiedGoogle() && e == emailKey()) || isAdmin();
+      allow list: if isAdmin();
+
+      // 網頁新增的項目一律 platformAdmin == false；平台管理者只能由本機管理程式設定（D-07）
+      allow create: if isAdmin()
+        && validEmailKey(e)
+        && exactKeys(['email', 'status', 'platformAdmin', 'note', 'addedBy', 'addedAt',
+                      'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+        && d().email == e
+        && d().status == 'active'
+        && d().platformAdmin == false
+        && d().note is string && d().note.size() <= 200
+        && d().addedBy == uid()
+        && d().addedAt == request.time
+        && created()
+        && stamped()
+        && opOk(opIn(actorHome()), 'allowlist.add', 'allowlist', 'allowlist/' + e)
+        && opCreates(opIn(actorHome()));
+
+      // 依新狀態分派：active＝重新加入、revoked＝撤銷
+      allow update: if isAdmin()
+        && versionNext()
+        && stamped()
+        && opUpdates(opIn(actorHome()))
+        && (d().status == 'active'
+          // 重新加入：不能用網頁恢復平台管理者（標記保留會恢復管理者權限；D-38 只能由本機管理程式處理）
+          ? (resource.data.status == 'revoked'
+            && resource.data.get('platformAdmin', false) == false
+            && onlyChanged(['status', 'note', 'addedBy', 'addedAt', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+            && d().note is string && d().note.size() <= 200
+            && d().addedBy == uid()
+            && d().addedAt == request.time
+            && opOk(opIn(actorHome()), 'allowlist.add', 'allowlist', 'allowlist/' + e))
+          // 撤銷：不能撤銷自己或任何平台管理者
+          : (resource.data.status == 'active'
+            && d().status == 'revoked'
+            && e != emailKey()
+            && resource.data.get('platformAdmin', false) == false
+            && onlyChanged(['status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+            && opOk(opIn(actorHome()), 'allowlist.revoke', 'allowlist', 'allowlist/' + e)));
+
+      allow delete: if false;
+
+      match /revisions/{n} {
+        allow read: if false;
+        allow create: if signedIn() && revisionOk(actorHome(), 'allowlist/' + e, allowlistPath(e), n);
+        allow update, delete: if false;
+      }
+    }
+
+    match /principals/{u} {
+      allow get: if (signedIn() && u == uid()) || isAdmin();
+      allow list: if isAdmin();
+
+      // A4 第一次登入：白名單內的帳號建立自己的 principal＋個人空間 ws_{uid}
+      allow create: if allowed()
+        && u == uid()
+        && exactKeys(['uid', 'email', 'displayName', 'status', 'homeWorkspaceId', 'createdAt',
+                      'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+        && d().uid == u
+        && d().email == request.auth.token.email
+        && nonBlank(d().displayName, 100)
+        && d().status == 'active'
+        && d().homeWorkspaceId == 'ws_' + u
+        && d().createdAt == request.time
+        && created()
+        && stamped()
+        && opOk(opIn('ws_' + u), 'workspace.bootstrap', 'principal', 'principals/' + u)
+        && opCreates(opIn('ws_' + u));
+
+      // 停用帳號（只有平台管理者；不能停用自己或其他平台管理者）
+      allow update: if isAdmin()
+        && u != uid()
+        && !exists(adminPath(u))
+        && resource.data.status == 'active'
+        && d().status == 'disabled'
+        && onlyChanged(['status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+        && versionNext()
+        && stamped()
+        && opOk(opIn(actorHome()), 'principal.disable', 'principal', 'principals/' + u)
+        && opUpdates(opIn(actorHome()));
+
+      allow delete: if false;
+
+      match /revisions/{n} {
+        allow read: if false;
+        allow create: if signedIn() && revisionOk(actorHome(), 'principals/' + u, principalPath(u), n);
+        allow update, delete: if false;
+      }
+    }
+
+    // ───────────────────────── 受控寫入：收據、事件、稽核、修訂 ─────────────────────────
+
+    // 修訂（不可變）：文件 ID＝新版本號；before／after 必須與目標的寫入前後一致
+    function revisionOk(w, targetId, targetPath, n) {
+      let r = getAfter(receiptPath(w, d().operationId)).data;
+      let no = int(n);
+      return exactKeys(['revisionNo', 'previousVersion', 'newVersion', 'operationId', 'principalId',
+                        'changedFields', 'before', 'after', 'committedAt'])
+        && n == string(no)
+        && d().revisionNo == no
+        && d().newVersion == no
+        && d().previousVersion == no - 1
+        && d().principalId == uid()
+        && d().committedAt == request.time
+        && r.committedAt == request.time
+        && r.principalId == uid()
+        && r.targetId == targetId
+        && r.currentVersion == no
+        && d().after == getAfter(targetPath).data
+        && d().changedFields is list
+        && d().changedFields.size() == d().changedFields.toSet().size()
+        && (no == 1
+              ? (d().before == null && d().changedFields == [])
+              : (d().before == get(targetPath).data
+                 && d().changedFields.toSet() == getAfter(targetPath).data.diff(get(targetPath).data).affectedKeys()));
+    }
+
+    // 收據：每個操作的樞紐（只能建立一次，不可修改）
+    function receiptCommon(w, op) {
+      let tgt = getAfter(targetPathOf(w, d())).data;
+      return validOpId(op)
+        && exactKeys(['operationId', 'principalId', 'workspaceId', 'classId', 'commandType', 'targetType',
+                      'targetId', 'expectedVersion', 'intent', 'status', 'previousVersion', 'currentVersion',
+                      'committedAt'])
+        && d().operationId == op
+        && d().principalId == uid()
+        && d().workspaceId == w
+        && d().status == 'committed'
+        && d().committedAt == request.time
+        && d().intent is map
+        && d().expectedVersion is int && d().expectedVersion >= 0
+        && d().previousVersion == d().expectedVersion
+        && d().currentVersion == d().expectedVersion + 1
+        // 目標、修訂、事件、稽核都在同一批寫入中
+        && tgt.lastOperationId == op
+        && tgt.version == d().currentVersion
+        && tgt.updatedAt == request.time
+        && existsAfter(revisionPathOf(w, d()))
+        && existsAfter(eventPath(w, op))
+        && existsAfter(auditPath(w, op));
+    }
+
+    function intentKeys(keys) { return mapExactKeys(d().intent, keys); }
+    function classTarget(c, suffix) { return d().classId == c && d().targetId == 'classes/' + c + suffix; }
+    function spaceTarget(type, targetId) {
+      return d().classId == null && d().targetType == type && d().targetId == targetId;
+    }
+
+    // 依 commandType 分派：只評估該命令的檢查
+    function receiptCommand(w, op) {
+      let t = d().commandType;
+      let i = d().intent;
+      let tgt = getAfter(targetPathOf(w, d())).data;
+      return t == 'workspace.bootstrap' ? rcBootstrap(w, op, i, tgt)
+        : t == 'allowlist.add' ? (rcAllowlist(w, ['email', 'note']) && tgt.note == i.note)
+        : t == 'allowlist.revoke' ? rcAllowlist(w, ['email'])
+        : t == 'principal.disable' ? rcPrincipalDisable(w)
+        : t == 'class.create' ? rcClassCreate(w, d().classId, i)
+        : t == 'class.update' ? rcClassUpdate(w, d().classId, i)
+        : t == 'class.archive' ? (d().targetType == 'class' && classTarget(d().classId, '') && intentKeys([]))
+        : t == 'roster.add' ? rcRosterAdd(w, op, d().classId, i)
+        : t == 'roster.deactivate' ? rcRosterDeactivate(w, op, d().classId, i)
+        : t == 'roster.changeSeat' ? rcRosterChangeSeat(w, op, d().classId, i)
+        // 課表類：intent 必須等於實際寫入的完整內容（REV-002）
+        : t == 'schedule.update' ? (spaceTarget('schedule', 'settings/schedule')
+                                    && intentKeys(['periodsByWeekday', 'reviewTime'])
+                                    && tgt.periodsByWeekday == i.periodsByWeekday
+                                    && tgt.reviewTime == i.reviewTime)
+        : t == 'timetableSlot.set' ? (intentKeys(['termId', 'slotKey', 'classId', 'subject', 'status'])
+                                      && spaceTarget('timetableSlot', 'timetables/' + i.termId + '/slots/' + i.slotKey)
+                                      && tgt.classId == i.classId && tgt.subject == i.subject && tgt.status == i.status)
+        : t == 'timetableChange.set' ? (intentKeys(['date', 'period', 'action', 'classId', 'subject', 'note', 'status'])
+                                        && spaceTarget('timetableChange', 'timetableChanges/' + i.date + '/periods/' + string(i.period))
+                                        && tgt.action == i.action && tgt.classId == i.classId && tgt.subject == i.subject
+                                        && tgt.note == i.note && tgt.status == i.status)
+        : false;
+    }
+
+    // A4：建立 principal＋個人空間；intent 記錄唯一的使用者輸入 displayName
+    function rcBootstrap(w, op, i, tgt) {
+      return w == 'ws_' + uid()
+        && d().classId == null
+        && d().targetType == 'principal'
+        && d().targetId == 'principals/' + uid()
+        && d().expectedVersion == 0
+        && intentKeys(['displayName'])
+        && tgt.displayName == i.displayName
+        && getAfter(wsPath(w)).data.lastOperationId == op;
+    }
+
+    // 平台管理者：白名單新增／撤銷（收據放在管理者自己的個人空間）
+    function rcAllowlist(w, keys) {
+      return w == actorHome()
+        && intentKeys(keys)
+        && spaceTarget('allowlist', 'allowlist/' + d().intent.email);
+    }
+
+    function rcPrincipalDisable(w) {
+      return w == actorHome()
+        && intentKeys(['targetUid'])
+        && spaceTarget('principal', 'principals/' + d().intent.targetUid);
+    }
+
+    function rcClassCreate(w, c, i) {
+      let cls = getAfter(classPath(w, c)).data;
+      return validId(c)
+        && d().targetType == 'class'
+        && classTarget(c, '')
+        && d().expectedVersion == 0
+        && intentKeys(['name', 'termId', 'subject', 'teachingRole'])
+        && cls.name == i.name
+        && cls.termId == i.termId
+        && cls.subject == i.subject
+        && cls.teachingRole == i.teachingRole;
+    }
+
+    function rcClassUpdate(w, c, i) {
+      let cls = getAfter(classPath(w, c)).data;
+      return d().targetType == 'class'
+        && classTarget(c, '')
+        && intentKeys(['name', 'termId', 'subject'])
+        && cls.name == i.name
+        && cls.termId == i.termId
+        && cls.subject == i.subject;
+    }
+
+    // 名冊：目標是 classes/{c}/meta/roster（版本把同一班的名冊操作排成一列）
+    // roster.add 雙向驗證（REV-001）：
+    // - 收據逐筆確認 items[k] 的在籍在本次操作中建立，且學生、座號、班級一致；
+    // - 每筆在籍確認自己的學生也在本次操作中建立、姓名與 items 一致；
+    // - studentIds／enrollmentIds／seatNos 逐筆對應 items 且各自不重複；學生與在籍只能建立清單中的 ID。
+    // items 的欄位格式由在籍端的 `{…} in items` 精確比對保證（多一個欄位就對不上）。
+    function rosterItemMatch(op, c, item, sid, eid, seat, e) {
+      return item.studentId == sid && item.enrollmentId == eid && item.seatNo == seat
+        && e.lastOperationId == op && e.studentId == sid && e.seatNo == seat && e.classId == c;
+    }
+    function rosterItemOk(w, op, c, i, k) {
+      return i.items.size() <= k
+        || rosterItemMatch(op, c, i.items[k], i.studentIds[k], i.enrollmentIds[k], i.seatNos[k],
+                           getAfter(enrollmentPath(w, i.enrollmentIds[k])).data);
+    }
+    function rcRosterAdd(w, op, c, i) {
+      return d().targetType == 'roster'
+        && classTarget(c, '/meta/roster')
+        && intentKeys(['source', 'items', 'studentIds', 'enrollmentIds', 'seatNos'])
+        && i.source in ['import', 'paste', 'manual']
+        && i.items is list && i.studentIds is list && i.enrollmentIds is list && i.seatNos is list
+        && i.items.size() >= 1
+        && i.items.size() <= maxRosterBatch()
+        && i.studentIds.size() == i.items.size()
+        && i.enrollmentIds.size() == i.items.size()
+        && i.seatNos.size() == i.items.size()
+        && i.studentIds.toSet().size() == i.items.size()
+        && i.enrollmentIds.toSet().size() == i.items.size()
+        && i.seatNos.toSet().size() == i.items.size()
+        && rosterItemOk(w, op, c, i, 0) && rosterItemOk(w, op, c, i, 1)
+        && rosterItemOk(w, op, c, i, 2) && rosterItemOk(w, op, c, i, 3);
+    }
+
+    function rcRosterDeactivate(w, op, c, i) {
+      let enr = getAfter(enrollmentPath(w, i.enrollmentId)).data;
+      return d().targetType == 'roster'
+        && classTarget(c, '/meta/roster')
+        && intentKeys(['enrollmentId'])
+        && enr.lastOperationId == op
+        && enr.status == 'inactive';
+    }
+
+    function rcRosterChangeSeat(w, op, c, i) {
+      let oldBefore = get(enrollmentPath(w, i.oldEnrollmentId)).data;
+      let oldAfter = getAfter(enrollmentPath(w, i.oldEnrollmentId)).data;
+      return d().targetType == 'roster'
+        && classTarget(c, '/meta/roster')
+        && intentKeys(['oldEnrollmentId', 'newEnrollmentId', 'studentId', 'newSeatNo'])
+        && i.oldEnrollmentId != i.newEnrollmentId
+        && oldBefore.studentId == i.studentId
+        && oldBefore.classId == c
+        && oldAfter.lastOperationId == op
+        && oldAfter.status == 'ended'
+        && getAfter(enrollmentPath(w, i.newEnrollmentId)).data.lastOperationId == op;
+    }
+
+    // ───────────────────────── 課表與節次的欄位（D-27、D-35） ─────────────────────────
+
+    // settings/schedule.periodsByWeekday：{ "1": {count, amLastPeriod}, … }
+    function weekdayOk(m, k) {
+      return !(k in m)
+        || (m[k] is map
+            && mapExactKeys(m[k], ['count', 'amLastPeriod'])
+            && m[k].count is int && m[k].count >= 1 && m[k].count <= maxPeriods()
+            && m[k].amLastPeriod is int && m[k].amLastPeriod >= 0 && m[k].amLastPeriod <= m[k].count);
+    }
+    function periodsByWeekdayOk(m) {
+      return m is map
+        && m.keys().hasOnly(weekdays())
+        && weekdayOk(m, '1') && weekdayOk(m, '2') && weekdayOk(m, '3') && weekdayOk(m, '4')
+        && weekdayOk(m, '5') && weekdayOk(m, '6') && weekdayOk(m, '7');
+    }
+
+    // 課表與調課（D-35；REV-003 負責人決定：每格／每筆一份文件）：
+    // 每份文件只有一格或一節，Rules 可完整檢查；同一格／同一節只有一份（文件 ID）。
+    // classId 必須是自己空間中未封存的班（classActive 以寫入後狀態判斷）。
+    // 「移除」以 status == 'removed' 表示（不刪除），此時 classId、subject（調課另含 action）為 null。
+    function lessonOk(w, status, classId, subject) {
+      return status == 'active'
+        ? (validId(classId) && nonBlank(subject, 30) && classActive(w, classId))
+        : (status == 'removed' && classId == null && subject == null);
+    }
+
+    // ───────────────────────── 個人空間 ─────────────────────────
+
+    match /workspaces/{w} {
+      allow get: if owner(w);
+      allow list: if false;
+
+      allow create: if allowed()
+        && w == 'ws_' + uid()
+        && exactKeys(['ownerUid', 'type', 'createdAt', 'lastOperationId'])
+        && d().ownerUid == uid()
+        && d().type == 'personal'
+        && d().createdAt == request.time
+        && opOk(getAfter(receiptPath(w, d().lastOperationId)).data,
+                'workspace.bootstrap', 'principal', 'principals/' + uid());
+
+      allow update, delete: if false;
+
+      // 收據：只有空間主人能讀；已存在的收據還要是本人的。
+      // 不存在的收據只對空間主人回「不存在」，讓交易第 1 步能確認尚未提交；其他情況一律 permission-denied。
+      match /operationReceipts/{op} {
+        allow get: if owner(w) && (resource == null || resource.data.principalId == uid());
+        allow list: if false;
+        allow create: if signedIn() && receiptCommon(w, op) && receiptCommand(w, op);
+        allow update, delete: if false;
+      }
+
+      match /events/{op} {
+        allow read: if false;
+        allow create: if signedIn()
+          && exactKeys(['operationId', 'workspaceId', 'classId', 'eventType', 'sourceType', 'sourceId',
+                        'sourceVersion', 'occurredAt'])
+          && d().operationId == op
+          && d().workspaceId == w
+          && d().occurredAt == request.time
+          && d().classId == getAfter(receiptPath(w, op)).data.classId
+          && d().eventType == getAfter(receiptPath(w, op)).data.commandType
+          && d().sourceType == getAfter(receiptPath(w, op)).data.targetType
+          && d().sourceId == getAfter(receiptPath(w, op)).data.targetId
+          && d().sourceVersion == getAfter(receiptPath(w, op)).data.currentVersion
+          && getAfter(receiptPath(w, op)).data.principalId == uid()
+          && getAfter(receiptPath(w, op)).data.committedAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // 稽核：只記錄成功的操作（D-02）；不開放讀取
+      match /auditLog/{op} {
+        allow read: if false;
+        allow create: if signedIn()
+          && exactKeys(['operationId', 'workspaceId', 'classId', 'principalId', 'action', 'resourceRef',
+                        'decision', 'at'])
+          && d().operationId == op
+          && d().workspaceId == w
+          && d().principalId == uid()
+          && d().decision == 'allow'
+          && d().at == request.time
+          && d().classId == getAfter(receiptPath(w, op)).data.classId
+          && d().action == getAfter(receiptPath(w, op)).data.commandType
+          && d().resourceRef == getAfter(receiptPath(w, op)).data.targetId
+          && getAfter(receiptPath(w, op)).data.principalId == uid()
+          && getAfter(receiptPath(w, op)).data.committedAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // ───────────── 節次與批改時間（settings/schedule） ─────────────
+
+      match /settings/{docId} {
+        allow get: if docId == 'schedule' && owner(w);
+        allow list: if false;
+
+        allow create: if docId == 'schedule'
+          && owner(w)
+          && exactKeys(['periodsByWeekday', 'reviewTime', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && periodsByWeekdayOk(d().periodsByWeekday)
+          && d().reviewTime is string && d().reviewTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && created()
+          && stamped()
+          && opOk(opIn(w), 'schedule.update', 'schedule', 'settings/schedule')
+          && opCreates(opIn(w));
+
+        allow update: if docId == 'schedule'
+          && owner(w)
+          && onlyChanged(['periodsByWeekday', 'reviewTime', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && periodsByWeekdayOk(d().periodsByWeekday)
+          && d().reviewTime is string && d().reviewTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && versionNext()
+          && stamped()
+          && opOk(opIn(w), 'schedule.update', 'schedule', 'settings/schedule')
+          && opUpdates(opIn(w));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn() && docId == 'schedule'
+            && revisionOk(w, 'settings/schedule', /databases/$(database)/documents/workspaces/$(w)/settings/schedule, n);
+          allow update, delete: if false;
+        }
+      }
+
+      // ───────────── 教師課表（timetables/{termId}/slots/{星期-節次}，D-35、REV-003） ─────────────
+
+      match /timetables/{termId}/slots/{key} {
+        function slotOk() {
+          return validTermId(termId)
+            && key in slotKeys()
+            && d().termId == termId
+            && d().slotKey == key
+            && lessonOk(w, d().status, d().classId, d().subject);
+        }
+        function slotOp() {
+          return opOk(opIn(w), 'timetableSlot.set', 'timetableSlot', 'timetables/' + termId + '/slots/' + key);
+        }
+
+        allow get, list: if owner(w);
+
+        allow create: if owner(w)
+          && exactKeys(['termId', 'slotKey', 'classId', 'subject', 'status',
+                        'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && slotOk()
+          && created()
+          && stamped()
+          && slotOp()
+          && opCreates(opIn(w));
+
+        allow update: if owner(w)
+          && onlyChanged(['classId', 'subject', 'status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && slotOk()
+          && versionNext()
+          && stamped()
+          && slotOp()
+          && opUpdates(opIn(w));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn()
+            && revisionOk(w, 'timetables/' + termId + '/slots/' + key,
+                          /databases/$(database)/documents/workspaces/$(w)/timetables/$(termId)/slots/$(key), n);
+          allow update, delete: if false;
+        }
+      }
+
+      // ───────────── 臨時調課（timetableChanges/{date}/periods/{節次}，D-35、REV-003） ─────────────
+
+      match /timetableChanges/{date}/periods/{p} {
+        function changeOk() {
+          return validDate(date)
+            && p in periodKeys()
+            && d().date == date
+            && d().period is int && string(d().period) == p
+            && d().note is string && d().note.size() <= 100
+            && (d().status == 'active'
+                  ? (d().action in ['replace', 'cancel', 'add']
+                     && (d().action == 'cancel'
+                           ? (d().classId == null && d().subject == null)
+                           : lessonOk(w, 'active', d().classId, d().subject)))
+                  : (d().status == 'removed' && d().action == null && d().classId == null && d().subject == null));
+        }
+        function changeOp() {
+          return opOk(opIn(w), 'timetableChange.set', 'timetableChange', 'timetableChanges/' + date + '/periods/' + p);
+        }
+
+        allow get, list: if owner(w);
+
+        allow create: if owner(w)
+          && exactKeys(['date', 'period', 'action', 'classId', 'subject', 'note', 'status',
+                        'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && changeOk()
+          && created()
+          && stamped()
+          && changeOp()
+          && opCreates(opIn(w));
+
+        allow update: if owner(w)
+          && onlyChanged(['action', 'classId', 'subject', 'note', 'status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && changeOk()
+          && versionNext()
+          && stamped()
+          && changeOp()
+          && opUpdates(opIn(w));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn()
+            && revisionOk(w, 'timetableChanges/' + date + '/periods/' + p,
+                          /databases/$(database)/documents/workspaces/$(w)/timetableChanges/$(date)/periods/$(p), n);
+          allow update, delete: if false;
+        }
+      }
+
+      // ───────────── 學生與在籍 ─────────────
+
+      match /students/{s} {
+        allow get, list: if owner(w);
+
+        allow create: if owner(w)
+          && validId(s)
+          && exactKeys(['studentId', 'workspaceId', 'displayName', 'status', 'createdAt', 'createdBy',
+                        'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && d().studentId == s
+          && d().workspaceId == w
+          && nonBlank(d().displayName, 50)
+          && d().status == 'active'
+          && d().createdAt == request.time
+          && d().createdBy == uid()
+          && created()
+          && stamped()
+          && opIn(w).committedAt == request.time
+          && opIn(w).principalId == uid()
+          && opIn(w).commandType == 'roster.add'
+          && s in opIn(w).intent.studentIds
+          && classActive(w, opIn(w).classId);
+
+        allow update, delete: if false;
+      }
+
+      match /enrollments/{en} {
+        allow get, list: if owner(w);
+
+        allow create: if owner(w)
+          && validId(en)
+          && exactKeys(['enrollmentId', 'workspaceId', 'classId', 'studentId', 'seatNo', 'status',
+                        'validFrom', 'validToExclusive', 'version', 'createdBy',
+                        'lastOperationId', 'updatedAt', 'updatedBy'])
+          && d().enrollmentId == en
+          && d().workspaceId == w
+          && d().seatNo is int && d().seatNo >= 1 && d().seatNo <= 999
+          && d().status == 'active'
+          && d().validFrom == request.time
+          && d().validToExclusive == null
+          && d().createdBy == uid()
+          && created()
+          && stamped()
+          && opIn(w).committedAt == request.time
+          && opIn(w).principalId == uid()
+          && d().classId == opIn(w).classId
+          && classActive(w, d().classId)
+          && (opIn(w).commandType == 'roster.add'
+            // 學生必須在本次操作中建立；姓名與 items 一致（REV-001、REV-002）
+            ? (en in opIn(w).intent.enrollmentIds
+               && getAfter(studentPath(w, d().studentId)).data.lastOperationId == d().lastOperationId
+               && {'enrollmentId': en, 'studentId': d().studentId, 'seatNo': d().seatNo,
+                   'displayName': getAfter(studentPath(w, d().studentId)).data.displayName} in opIn(w).intent.items)
+            : (opIn(w).commandType == 'roster.changeSeat'
+               && opIn(w).intent.newEnrollmentId == en
+               && opIn(w).intent.studentId == d().studentId
+               && opIn(w).intent.newSeatNo == d().seatNo));
+
+        // 停用學生（active → inactive）或調整座號時結束舊在籍（active → ended）
+        allow update: if owner(w)
+          && resource.data.status == 'active'
+          && onlyChanged(['status', 'validToExclusive', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && d().validToExclusive == request.time
+          && versionNext()
+          && stamped()
+          && opIn(w).committedAt == request.time
+          && opIn(w).principalId == uid()
+          && opIn(w).classId == resource.data.classId
+          && classActive(w, resource.data.classId)
+          && (d().status == 'inactive'
+            ? (opIn(w).commandType == 'roster.deactivate' && opIn(w).intent.enrollmentId == en)
+            : (d().status == 'ended'
+               && opIn(w).commandType == 'roster.changeSeat'
+               && opIn(w).intent.oldEnrollmentId == en));
+
+        allow delete: if false;
+      }
+
+      // ───────────── 班級 ─────────────
+
+      match /classes/{c} {
+        // 教學角色只決定顯示的功能（D-05 修訂、D-33）；科任班必填科目
+        function classFieldsOk() {
+          return nonBlank(d().name, 50)
+            && validTermId(d().termId)
+            && d().teachingRole in roles()
+            && (d().teachingRole == 'subject_teacher'
+                  ? nonBlank(d().subject, 30)
+                  : (d().subject == null || nonBlank(d().subject, 30)));
+        }
+
+        allow get, list: if owner(w);
+
+        // 建班：只能建在自己的個人空間
+        allow create: if owner(w)
+          && validId(c)
+          && exactKeys(['workspaceId', 'classId', 'name', 'termId', 'subject', 'teachingRole',
+                        'status', 'createdAt', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+          && d().workspaceId == w
+          && d().classId == c
+          && classFieldsOk()
+          && d().status == 'active'
+          && d().createdAt == request.time
+          && created()
+          && stamped()
+          && opOk(opIn(w), 'class.create', 'class', 'classes/' + c)
+          && opCreates(opIn(w));
+
+        // 依新狀態分派：archived＝封存，其他＝修改名稱、學期、科目（教學角色不能改）
+        allow update: if owner(w)
+          && resource.data.status == 'active'
+          && versionNext()
+          && stamped()
+          && opUpdates(opIn(w))
+          && (d().status == 'archived'
+            ? (onlyChanged(['status', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+              && opOk(opIn(w), 'class.archive', 'class', 'classes/' + c))
+            : (onlyChanged(['name', 'termId', 'subject', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+              && classFieldsOk()
+              && opOk(opIn(w), 'class.update', 'class', 'classes/' + c)));
+
+        allow delete: if false;
+
+        match /revisions/{n} {
+          allow read: if false;
+          allow create: if signedIn() && revisionOk(w, 'classes/' + c, classPath(w, c), n);
+          allow update, delete: if false;
+        }
+
+        // ───── 名冊版本（classes/{c}/meta/roster） ─────
+
+        match /meta/{docId} {
+          function rosterOpOk() {
+            let r = opIn(w);
+            return r.committedAt == request.time
+              && r.principalId == uid()
+              && r.commandType in ['roster.add', 'roster.deactivate', 'roster.changeSeat']
+              && r.targetType == 'roster'
+              && r.targetId == 'classes/' + c + '/meta/roster'
+              && r.classId == c;
+          }
+
+          allow get: if docId == 'roster' && owner(w);
+          allow list: if false;
+
+          allow create: if docId == 'roster'
+            && owner(w)
+            && classActive(w, c)
+            && exactKeys(['workspaceId', 'classId', 'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+            && d().workspaceId == w
+            && d().classId == c
+            && created()
+            && stamped()
+            && rosterOpOk()
+            && opCreates(opIn(w));
+
+          allow update: if docId == 'roster'
+            && owner(w)
+            && classActive(w, c)
+            && onlyChanged(['version', 'lastOperationId', 'updatedAt', 'updatedBy'])
+            && versionNext()
+            && stamped()
+            && rosterOpOk()
+            && opUpdates(opIn(w));
+
+          allow delete: if false;
+
+          match /revisions/{n} {
+            allow read: if false;
+            allow create: if signedIn() && docId == 'roster'
+              && revisionOk(w, 'classes/' + c + '/meta/roster',
+                            /databases/$(database)/documents/workspaces/$(w)/classes/$(c)/meta/roster, n);
+            allow update, delete: if false;
+          }
+        }
+      }
     }
   }
 }

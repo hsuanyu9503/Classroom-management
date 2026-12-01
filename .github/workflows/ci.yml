@@ -31,7 +31,7 @@ jobs:
       - run: npm run build
 
   emulator:
-    name: Firebase Emulator smoke（demo-classroom-management）
+    name: Emulator：smoke・seed・Rules 測試（demo-classroom-management）
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,6 +46,7 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm run test:emulator-smoke
+      - run: npm run test:rules
 
   e2e:
     name: E2E（Playwright）
