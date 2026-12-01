@@ -2,6 +2,7 @@
 // 每個測試寫的是「修正後應有的行為」；修正前的結果記錄在 docs/reviews/PR4-review-2.md。
 //
 // 時序注入點 hooks.duringConfirm：被拒後確認時，「讀收據」與「讀目標版本」之間。
+// hooks.afterConfirmRead（第 4 輪）：被拒後一致確認交易完成（伺服器驗證成功）之後、判定之前。
 // 修正前沒有這個注入點；為了重現時序，修正前的執行在 66ddc9e 的程式上只加入這一行呼叫（不改邏輯）。
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -103,6 +104,23 @@ describe('REV-013-R2 被拒後：區分確定未提交與無法確認', () => {
     // 兩者之一完成、另一個衝突（確定未寫入），不會兩個都完成
     assert.deepEqual([r.status, o.status].sort(), [SubmitStatus.COMPLETED, SubmitStatus.CONFLICT].sort());
     assert.equal((await classDoc()).version, 2);
+  });
+
+  it('R4 反例一：被拒後一致確認驗證完成（收據不存在、版本 1），判定之前同一操作由另一個請求完成：不得回報未獲允許（Emulator 實際時序）', async () => {
+    const cmd = rename('驗證後完成');
+    let other = null;
+    const hooks = {
+      ...denied(),
+      async afterConfirmRead() {
+        other = await submitCommand(owner(), cmd); // B：同一模組、相同命令，完成後 inFlight 回到 1
+      },
+    };
+    const r = await submitCommand(owner(), cmd, { hooks });
+    assert.equal(other.status, SubmitStatus.COMPLETED);
+    assert.notEqual(r.status, SubmitStatus.FORBIDDEN);
+    assert.ok([SubmitStatus.UNKNOWN, SubmitStatus.UNKNOWN_FORBIDDEN].includes(r.status), r.status);
+    assert.equal((await classDoc()).version, 2);
+    assert.equal((await queryReceipt(owner(), cmd)).status, SubmitStatus.COMPLETED);
   });
 
   it('bootstrap 並行（同一命令）：兩邊都是已完成，只建立一次', async () => {

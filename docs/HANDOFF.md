@@ -4,7 +4,7 @@
 
 ## 1. 目前狀態
 
-- 儲存庫 `hsuanyu9503/Classroom-management`：M0、D-33～D-35 文件、M1 已在 `main` `40ff0bb`。**M2** 資料存取層在 `claude/m2-data-layer`（PR #4）：第 1～2 輪審查項目已關閉（REV-020、021 為 Gate）；第 3 輪只剩 REV-013-R3，已修正（`docs/reviews/PR4-review-3.md`），**等待 REV-013 針對性最終複驗**。
+- 儲存庫 `hsuanyu9503/Classroom-management`：M0、D-33～D-35 文件、M1 已在 `main` `40ff0bb`。**M2** 資料存取層在 `claude/m2-data-layer`（PR #4）：第 1～2 輪審查項目已關閉（REV-020、021 為 Gate）；第 3 輪 REV-013-R3 A／B／C 已 PASS；第 4 輪只剩 REV-013-R4，已修正（`docs/reviews/PR4-review-4.md`），**等待 REV-013 針對性最終複驗**。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。
 - 管理工作已決定（D-03～D-09）。
@@ -154,10 +154,11 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
   - **測試建置**的正向測試：注入點可用，E2E 能以注入完成 SPEC §5 第 10、15 項。
 - `check:bundle` 目前只能證明「沒有被匯入」（`main.js` 尚未使用資料層）；M3 必須擴充為上述兩種測試。
 
-**REV-013-R3｜M3：嘗試紀錄與登入生命週期**（PR #4 第 3 輪複驗）
-- **同帳號重新登入**且仍保留「結果尚未確認」的操作時：**不得**呼叫 `resetAttemptRegistry()`，必須保留提交歷史（`reachedCommit` 等），重新登入後可查詢與重送同一操作（SPEC §4.3 第 6 點）。
+**REV-013-R3｜M3：嘗試紀錄與登入生命週期**（PR #4 第 3 輪複驗；第 4 輪保留並補充）
+- **同帳號重新登入**且仍保留「結果尚未確認」的操作時：**不得**呼叫 `resetAttemptRegistry()`，必須保留提交歷史（`reachedCommit`、`mayHaveWritten`、嘗試代數），重新登入後可查詢與重送同一操作（SPEC §4.3 第 6 點）。
 - **不得在操作仍執行中時清除**：`resetAttemptRegistry()` 在有操作執行中時會拒絕；M3 必須先讓執行中的操作結束（或等待），再清除。
 - **換帳號**：清除紀錄，已知的 `operationId` 轉為已退役，舊操作不得再被送出（送出回 `OPERATION_RETIRED`）；同時清除凍結操作與畫面（SPEC §4.2 第 5 點）。
+- **未完成的序列**（名冊分批、多格課表）：同帳號重新登入時保留序列狀態與已凍結的命令，續傳沿用；換帳號或登出時一併捨棄，不得在新帳號下續傳。
 - **清除歷史不得讓已送出過的舊 `operationId` 被誤認為全新的首次操作**（退役規則已實作；M3 不得以其他方式繞過，例如重新載入資料層模組而保留舊操作）。
 - **驗收**：E2E 涵蓋同帳號重新登入後查詢、換帳號後舊操作無法送出、登出時操作執行中的處理。
 
@@ -207,15 +208,17 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
-### M2（`claude/m2-data-layer`，第 3 輪 REV-013-R3 修正後，2026-12-01，本機 Node 22＋Firestore Emulator；firebase 13.4.0／@firebase/firestore 4.20.0）
+### M2（`claude/m2-data-layer`，第 4 輪 REV-013-R4 修正後，2026-12-01，本機 Node 22＋Firestore Emulator；firebase 13.4.0／@firebase/firestore 4.20.0）
 
 | 項目 | 命令 | 結果 |
 |---|---|---|
-| 單元測試 | `npm run test:unit` | 已通過 151/151（含 REV-013-R3 mock 層 17 項，模擬 SDK 4.20.0 TransactionRunner） |
-| 資料層整合測試 | `npm run test:data` | 已通過 46/46（含 R3-B Emulator 實際時序 2 項）；連跑 3 次穩定 |
+| 單元測試 | `npm run test:unit` | 已通過 158/158（含 REV-013-R3 mock 層 17 項、R4 7 項，模擬 SDK 4.20.0 TransactionRunner） |
+| 資料層整合測試 | `npm run test:data` | 已通過 47/47（含 R3-B 時序 2 項、R4 反例一 1 項）；連跑 3 次穩定 |
+| 第 4 輪反例（修正前） | Reviewed Head `60b5e24` | mock 5／7 重現（另 2 項是回歸防護）；Emulator 反例一 3／3 重現（回 forbidden，但操作已完成） |
+| R4 反例二（延遲套用） | — | 只有 mock 證據；**未執行** Emulator（無法注入延遲套用） |
 | 第 3 輪反例（修正前） | Reviewed Head `f35b2d6` | mock 8／17 成功重現；Emulator R3-B 3／3 重現（回 conflict，但操作已提交） |
 | A 情境（SDK 提交已套用但回應遺失） | — | 只有 mock 證據；**未執行** Emulator（無法注入網路層時序） |
-| 突變測試（手動腳本） | 第 1 輪 15、第 2 輪 8、第 3 輪 8 條 | 15/15、7/8、7/8（第 2 輪 M2、第 3 輪 M7 的理由見審查回覆）；只經人工檢視 |
+| 突變測試（手動腳本） | 第 1～4 輪 15、8、8、7 條 | 15/15、7/8、7/8、4/7（存活者的理由見各輪審查回覆）；只經人工檢視 |
 | Rules 測試 | `npm run test:rules` | 已通過 308/308（Rules 未修改） |
 | E2E | `npm run test:e2e` | 已通過 6/6（沒有介面變更） |
 | 建置、`check:bundle`、lint、安全檢查 | — | 已通過 |
@@ -297,3 +300,5 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 2026-12-01 | Claude Code | 第 2 輪修正：被拒後以「唯一嘗試」判定確定未提交並一致讀取收據與版本、planSlotEdits 不可變與非普通物件契約、序列執行鎖、query 例外不視為不存在；ARCHITECTURE A1.7；等待複驗 |
 | 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 3 輪針對性複驗（Reviewed Head `f35b2d6`）：只剩 REV-013-R3（SDK 內部重試、版本衝突提前結案、嘗試紀錄生命週期） |
 | 2026-12-01 | Claude Code | REV-013-R3 修正：核對 SDK 4.20.0 重試行為；callback 走到提交階段即不再以被拒推論未提交；版本衝突與已建立改由 SDK 提交驗證；退役規則；§4.1 新增 M3 Gate；ARCHITECTURE A1.8；等待最終複驗 |
+| 2026-12-01 | ChatGPT → 負責人 → Claude Code | PR #4 第 4 輪（Reviewed Head `60b5e24`）：REV-013-R3 A／B／C PASS；只剩 REV-013-R4（驗證後其他嘗試完成、先前提交延遲套用） |
+| 2026-12-01 | Claude Code | REV-013-R4 修正：嘗試代數＋`mayHaveWritten`；收據不存在且版本仍允許時，有結果不明的提交就不結案；ARCHITECTURE A1.9；M3 Gate 補充未完成序列；等待最終複驗 |

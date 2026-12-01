@@ -6,6 +6,11 @@
 //   - callback 丟出的錯誤不重試；
 //   - 提交時對「讀過但沒有寫」的文件做驗證（文件內容改變則 failed-precondition）。
 // 每個測試寫的是「修正後應有的行為」；修正前的結果記錄在 docs/reviews/PR4-review-3.md。
+// 第 4 輪（REV-013-R4，Reviewed Head 60b5e24）新增：
+//   - server.afterVerify：提交驗證成功之後、把結果交給應用程式之前的時序注入點；
+//   - commitPlan 'delayed'：提交回 unavailable、伺服器端尚未套用，之後由測試以 applyDelayed() 延遲套用
+//     （模擬「先前可能提交的 RPC 延遲套用」；只是 mock 情境，不是正式 Firestore 的實測）。
+//   修正前的結果記錄在 docs/reviews/PR4-review-4.md。
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 
@@ -19,7 +24,9 @@ const server = {
   // 每次提交時呼叫：回傳 'ok'（套用）、'lost'（套用但回應遺失：unavailable）、或錯誤碼（不套用）
   commitPlan: [],
   beforeRead: null, // (path) => void：讀取前的時序注入（例如另一個請求在此時提交）
-  reset() { this.docs = new Map(); this.denyRead = new Set(); this.commitPlan = []; this.beforeRead = null; this.commits = 0; this.callbackRuns = 0; },
+  afterVerify: null, // ({ writes }) => Promise：提交驗證成功之後、回傳結果之前（REV-013-R4）
+  delayed: [], // commitPlan 'delayed' 留下、尚未套用的寫入（含讀取時的版本前提）
+  reset() { this.docs = new Map(); this.denyRead = new Set(); this.commitPlan = []; this.beforeRead = null; this.afterVerify = null; this.delayed = []; this.commits = 0; this.callbackRuns = 0; },
   commits: 0,
   callbackRuns: 0,
 };
@@ -49,11 +56,18 @@ async function fakeRunTransaction(_db, fn) {
     const plan = server.commitPlan.shift() ?? 'ok';
     let code = null;
     if (stale || staleWritten) code = 'failed-precondition';
-    else if (plan === 'ok' || plan === 'lost') {
+    else if (plan === 'delayed') {
+      // 回 unavailable；伺服器端尚未套用，之後可能在版本前提仍成立時套用
+      server.delayed.push({ writes, read: new Map(read) });
+      code = 'unavailable';
+    } else if (plan === 'ok' || plan === 'lost') {
       if (writes.length) { for (const [p, d] of writes) server.docs.set(p, d); server.commits += 1; }
       if (plan === 'lost') code = 'unavailable';
     } else code = plan;
-    if (!code) return result;
+    if (!code) {
+      if (server.afterVerify) await server.afterVerify({ writes });
+      return result;
+    }
     lastErr = fsErr(code);
     if (!RETRYABLE.has(code)) throw lastErr;
   }
@@ -73,6 +87,18 @@ mock.module('firebase/firestore', {
     getDocsFromServer: async () => ({ docs: [], metadata: { fromCache: false, hasPendingWrites: false } }),
   },
 });
+
+/** 延遲套用先前留下的提交：版本前提（讀過的文件）仍成立才套用，與 Firestore 的交易前提相同 */
+function applyDelayed() {
+  let applied = 0;
+  for (const { writes, read } of server.delayed.splice(0)) {
+    if ([...read].some(([p, v]) => versionOf(p) !== v)) continue;
+    for (const [p, d] of writes) server.docs.set(p, d);
+    server.commits += 1;
+    applied += 1;
+  }
+  return applied;
+}
 
 const C = await import('../../web/src/data/commands.js');
 const { SubmitStatus } = await import('../../web/src/data/errors.js');
@@ -265,5 +291,102 @@ describe('REV-013-R3 C：嘗試紀錄的生命週期契約', () => {
     // （同帳號重新登入：不呼叫 resetAttemptRegistry）
     assert.equal((await queryReceipt({}, cmd)).status, SubmitStatus.COMPLETED);
     assert.equal((await submitCommand({}, cmd, { afterUnknown: true })).status, SubmitStatus.COMPLETED);
+  });
+});
+
+describe('REV-013-R4：確定未提交的證據不能只看當下的 inFlight', () => {
+  const NOT_CLOSED = [SubmitStatus.UNKNOWN, SubmitStatus.UNKNOWN_FORBIDDEN];
+
+  it('反例一：A 提交被拒 → 一致確認驗證完成（收據不存在、版本 1）→ 回傳前 B 送出相同命令並完成 → A 收到較早的驗證結果：不得回報未獲允許', async () => {
+    const cmd = rename('B');
+    server.commitPlan = ['permission-denied']; // A 的提交被 Rules 拒絕
+    let other = null;
+    server.afterVerify = async ({ writes }) => {
+      if (other || writes.length) return; // 只在 A 的唯讀確認交易驗證成功之後
+      other = submitCommand({}, cmd); // B：同一個資料層模組、完全相同的命令
+      assert.equal((await other).status, SubmitStatus.COMPLETED); // B 結束，inFlight 回到 1
+    };
+    const r = await submitCommand({}, cmd);
+    assert.ok(other, '注入點沒有觸發');
+    assert.equal(server.docs.get(CLASS).version, 2);
+    assert.equal((await queryReceipt({}, cmd)).status, SubmitStatus.COMPLETED);
+    assert.notEqual(r.status, SubmitStatus.FORBIDDEN);
+    assert.ok(NOT_CLOSED.includes(r.status), r.status);
+  });
+
+  it('反例一（變形）：A 送出前就被拒（從未進入提交），驗證後 B 完成：也不得回報未獲允許', async () => {
+    const cmd = rename('B');
+    let other = null;
+    server.afterVerify = async ({ writes }) => {
+      if (other || writes.length) return;
+      other = submitCommand({}, cmd);
+      await other;
+    };
+    const r = await submitCommand({}, cmd, { hooks: { beforeSend() { throw fsErr('permission-denied'); } } });
+    assert.ok(other);
+    assert.equal(server.docs.get(CLASS).version, 2);
+    assert.notEqual(r.status, SubmitStatus.FORBIDDEN);
+    assert.ok(NOT_CLOSED.includes(r.status), r.status);
+  });
+
+  it('反例二：第一次提交回 unavailable（伺服器未定）→ SDK 重試被拒 → 確認時收據不存在、版本仍允許 → 不得回報未獲允許（延遲套用後確實寫入）', async () => {
+    const cmd = rename('B');
+    server.commitPlan = ['delayed', 'permission-denied'];
+    const r = await submitCommand({}, cmd);
+    assert.equal(server.docs.get(CLASS).version, 1); // 確認當下：尚未套用
+    assert.equal(applyDelayed(), 1); // 先前提交延遲套用，原始版本前提仍成立
+    assert.equal(server.docs.get(CLASS).version, 2);
+    assert.equal((await queryReceipt({}, cmd)).status, SubmitStatus.COMPLETED);
+    assert.notEqual(r.status, SubmitStatus.FORBIDDEN);
+    assert.equal(r.status, SubmitStatus.UNKNOWN_FORBIDDEN);
+  });
+
+  it('反例二（跨呼叫）：前一次呼叫的提交結果不明（unavailable、伺服器未定），之後未標 afterUnknown 重送被拒：不得回報未獲允許', async () => {
+    const cmd = rename('B');
+    server.commitPlan = ['delayed', ...Array(4).fill('unavailable')];
+    assert.equal((await submitCommand({}, cmd)).status, SubmitStatus.UNKNOWN);
+    server.commitPlan = ['permission-denied'];
+    const r = await submitCommand({}, cmd); // 呼叫者沒有傳 afterUnknown
+    assert.notEqual(r.status, SubmitStatus.FORBIDDEN);
+    assert.ok(NOT_CLOSED.includes(r.status), r.status);
+    assert.equal(applyDelayed(), 1);
+  });
+
+  it('先前提交結果不明，但目標版本已不允許該命令：仍是正常衝突（延遲套用也不可能成功）', async () => {
+    const cmd = rename('B');
+    server.commitPlan = ['delayed', 'permission-denied'];
+    // 第二次 callback 之前，另一個操作改了班級
+    let runs = 0;
+    server.beforeRead = (p) => { if (p === receiptOf(cmd) && ++runs === 2) seedClass(2); };
+    const r = await submitCommand({}, cmd);
+    assert.equal(r.status, SubmitStatus.CONFLICT);
+    assert.equal(applyDelayed(), 0); // 版本前提已不成立
+    assert.equal(server.docs.has(receiptOf(cmd)), false);
+  });
+
+  it('衝突路徑：提交驗證成功之後、回傳之前，同一 operationId 的另一次嘗試開始並完成：不結案為衝突', async () => {
+    const cmd = rename('B');
+    seedClass(2);
+    const other = C.classUpdate({ actor, workspaceId: W, classId: 'C1', name: 'X', termId: '115-1', subject: null, expectedVersion: 2, operationId: cmd.operationId });
+    let o = null;
+    server.afterVerify = async ({ writes }) => {
+      if (o || writes.length) return;
+      o = await submitCommand({}, other);
+    };
+    const r = await submitCommand({}, cmd);
+    assert.equal(o.status, SubmitStatus.COMPLETED);
+    assert.notEqual(r.status, SubmitStatus.CONFLICT);
+    assert.ok(NOT_CLOSED.includes(r.status), r.status);
+  });
+
+  it('沒有任何可能的寫入、沒有其他嘗試：真正首次未獲允許與正常衝突不受影響', async () => {
+    server.commitPlan = ['permission-denied'];
+    assert.equal((await submitCommand({}, rename('B'))).status, SubmitStatus.FORBIDDEN);
+    server.commitPlan = [];
+    seedClass(3);
+    assert.equal((await submitCommand({}, rename('C'))).status, SubmitStatus.CONFLICT);
+    server.commitPlan = ['permission-denied'];
+    seedClass(1);
+    assert.equal((await submitCommand({}, rename('D'))).status, SubmitStatus.FORBIDDEN);
   });
 });
