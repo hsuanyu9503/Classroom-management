@@ -14,14 +14,16 @@
     "lint": "eslint .",
     "test": "npm run test:unit",
     "test:unit": "node --test --experimental-test-module-mocks \"test/unit/**/*.test.js\"",
-    "test:e2e": "playwright test",
+    "test:e2e": "firebase emulators:exec --project demo-classroom-management --only auth,firestore \"node seed/load.mjs && playwright test\"",
     "emulators": "firebase emulators:start --project demo-classroom-management",
     "test:emulator-smoke": "firebase emulators:exec --project demo-classroom-management --only auth,firestore \"node scripts/emulator-smoke.mjs && node seed/load.mjs\"",
     "check:safety": "node scripts/check-repo-safety.mjs",
     "test:rules": "firebase emulators:exec --project demo-classroom-management --only firestore \"node --test --test-concurrency=1 'test/rules/**/*.test.js'\"",
     "seed": "node seed/load.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "test:data": "firebase emulators:exec --project demo-classroom-management --only firestore \"node --test --test-concurrency=1 'test/data/**/*.test.js'\""
+    "test:data": "firebase emulators:exec --project demo-classroom-management --only firestore \"node --test --test-concurrency=1 'test/data/**/*.test.js'\"",
+    "build:e2e": "vite build --mode e2e --outDir ../dist-e2e",
+    "check:bundle:e2e": "node scripts/check-bundle.mjs --e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

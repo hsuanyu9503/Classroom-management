@@ -1,0 +1,167 @@
+/* M3 畫面樣式（DESIGN §3–§5）。顏色、圓角、焦點只取自 tokens.css。 */
+
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: -3rem;
+  z-index: 10;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius);
+}
+.skip-link:focus { top: 0.5rem; }
+
+.main:focus { outline: none; }
+a { color: var(--color-primary); text-underline-offset: 0.2em; }
+.account-bar a { color: var(--color-on-primary); }
+.page-title { margin: 0 0 0.75rem; font-size: 1.5rem; line-height: 1.3; }
+.page-title:focus { outline: none; }
+.page-title:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+/* 帳號列（A2）：網站名稱｜目前班級｜目前帳號｜登出 */
+.account-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-left: auto;
+  min-width: 0;
+}
+.account-bar :focus-visible { outline: var(--focus-ring-on-primary); }
+.account-who { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.account-name { font-weight: 600; }
+.account-email { font-size: 0.875rem; }
+.class-switch { display: flex; align-items: center; gap: 0.5rem; }
+.class-switch select {
+  min-height: 44px;
+  max-width: 14rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  font: inherit;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* 按鈕：觸控目標至少 44×44（SPEC §3 第 6 點） */
+.btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-primary { background: var(--color-primary); color: var(--color-on-primary); }
+.btn-danger { border-color: var(--color-status-denied); background: var(--color-status-denied); color: var(--color-on-primary); }
+.btn-on-primary { border-color: var(--color-on-primary); background: transparent; color: var(--color-on-primary); }
+.btn-large { width: 100%; max-width: 24rem; font-size: 1.0625rem; }
+.btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+
+.panel {
+  padding: 1.25rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+.signin { max-width: 36rem; margin: 0 auto; }
+.hint { color: var(--color-muted); font-size: 0.9375rem; }
+.empty { color: var(--color-muted); }
+
+.field-check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 1rem 0;
+}
+.field-check input { width: 1.5rem; height: 1.5rem; margin: 0.6rem 0; }
+.field-check label { font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.field-check .hint { grid-column: 1 / -1; margin: 0; }
+
+/* 提示與橫幅：狀態不只用顏色，也有文字與邊框樣式 */
+.notice {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--color-line);
+  border-radius: var(--radius);
+  background: var(--color-surface-2);
+}
+.notice p { margin: 0.25rem 0 0; }
+.notice-done { border-color: var(--color-status-done); background: var(--color-status-done-bg); }
+.notice-denied { border-color: var(--color-status-denied); background: var(--color-status-denied-bg); }
+.notice-unknown { border-style: dashed; border-color: var(--color-status-unknown); background: var(--color-status-unknown-bg); }
+
+.banners:empty { display: none; }
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 2px solid var(--color-banner-line);
+  background: var(--color-banner-bg);
+  font-weight: 600;
+}
+.banner-quota { border-bottom-color: var(--color-status-denied); background: var(--color-status-denied-bg); }
+
+/* P4 送出結果（DESIGN §4）：每種狀態有自己的邊框樣式 */
+.result-card {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 2px solid var(--color-line);
+  border-radius: var(--radius);
+}
+.result-card:focus { outline: var(--focus-ring); outline-offset: 2px; }
+.result-card[data-tone="sending"] { border-color: var(--color-status-sending); background: var(--color-status-sending-bg); }
+.result-card[data-tone="done"] { border-color: var(--color-status-done); background: var(--color-status-done-bg); border-left-width: 8px; }
+.result-card[data-tone="conflict"] { border-color: var(--color-status-conflict); background: var(--color-status-conflict-bg); border-style: double; border-width: 4px; }
+.result-card[data-tone="unknown"] { border-color: var(--color-status-unknown); background: var(--color-status-unknown-bg); border-style: dashed; }
+.result-card[data-tone="denied"] { border-color: var(--color-status-denied); background: var(--color-status-denied-bg); }
+.result-badge { margin: 0; font-weight: 700; }
+.result-title { margin: 0.25rem 0; font-size: 1.125rem; }
+.result-body { margin: 0.25rem 0; }
+.result-small { margin: 0.5rem 0 0; font-size: 0.8125rem; color: var(--color-muted); }
+
+/* 班級清單（帳號隔離驗收用的最小版；C1 完整功能在 M4） */
+.class-list { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+.class-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-height: 44px;
+  padding: 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  text-decoration: none;
+}
+.class-name { font-size: 1.125rem; font-weight: 700; }
+.class-meta { color: var(--color-muted); }
+.tag { align-self: flex-start; padding: 0 0.5rem; border: 1px solid var(--color-muted); border-radius: var(--radius); font-size: 0.8125rem; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+.facts dt { font-weight: 600; }
+.facts dd { margin: 0; }
+
+.dialog {
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 2px solid var(--color-status-unknown);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.dialog h2 { margin-top: 0; font-size: 1.25rem; }
+
+@media (max-width: 599px) {
+  .account-slot { margin-left: 0; width: 100%; justify-content: space-between; }
+  .class-switch { width: 100%; }
+  .class-switch select { flex: 1; max-width: none; }
+}

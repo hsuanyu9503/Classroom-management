@@ -30,6 +30,8 @@ jobs:
       - run: npm run test:unit
       - run: npm run build
       - run: npm run check:bundle
+      - run: npm run build:e2e
+      - run: npm run check:bundle:e2e
 
   emulator:
     name: Emulator：smoke・seed・Rules・資料層測試（demo-classroom-management）
@@ -51,7 +53,7 @@ jobs:
       - run: npm run test:data
 
   e2e:
-    name: E2E（Playwright）
+    name: E2E（Playwright＋Auth／Firestore Emulator）
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -60,8 +62,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # Auth＋Firestore Emulator 中執行；測試建置（mode e2e）與正式建置（preview）兩個專案（REV-021）
       - run: npm run test:e2e
       - if: failure()
         uses: actions/upload-artifact@v4

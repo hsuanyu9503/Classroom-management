@@ -1,0 +1,39 @@
+## npm run lint
+> eslint .
+
+## npm run test:unit
+# tests 190
+# pass 190
+# fail 0
+## npm run build / check:bundle / build:e2e / check:bundle:e2e
+[plugin builtin:vite-reporter] 
+✓ built in 214ms
+建置檢查通過：3 個檔案不含測試注入點（__CM_TEST_FAULT_INJECTION__、__cmTest、e2e-hooks、useGoogleAccount、signInWithCredential）。
+[plugin builtin:vite-reporter] 
+✓ built in 209ms
+測試建置檢查通過：注入模組 e2e-hooks-BWHtMZim.js。
+## check:safety
+安全檢查通過（78 個追蹤檔案）。
+## npm run test:emulator-smoke
+i  Running script: node scripts/emulator-smoke.mjs && node seed/load.mjs
+Emulator smoke 通過：Auth、Firestore 已啟動，Rules 拒絕未登入讀取。
+seed 完成：6 個 Auth 帳號、131 份文件（demo-classroom-management）。
+## npm run test:rules
+# tests 308
+# pass 308
+# fail 0
+## npm run test:data
+# tests 47
+# pass 47
+# fail 0
+## CI=1 npm run test:e2e
+[WebServer] 6:21:45 AM [vite] (client) [console.warn] [2026-12-01T06:21:45.024Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'Commit' 0x3d13ce67 failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:commit?key=demo-api-key request: {"writes":[{"update":{"name":"projects/demo-classroom-management/databases/(default)/documents/allowlist/stranger@example.test","fields":{"email":{"stringValue":"stranger@example.test"},"status":{"stringValue":"active"},"platformAdmin":{"booleanValue":false}}},"currentDocument":{"exists":false}}]}
+[WebServer] 6:21:45 AM [vite] (client) [console.warn] [2026-12-01T06:21:45.078Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'Commit' 0x3d13ce6b failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:commit?key=demo-api-key request: {"writes":[{"update":{"name":"projects/demo-classroom-management/databases/(default)/documents/principals/seed-stranger","fields":{"uid":{"stringValue":"seed-stranger"},"email":{"stringValue":"stranger@example.test"},"status":{"stringValue":"active"},"homeWorkspaceId":{"stringValue":"ws_seed-stranger"}}},"currentDocument":{"exists":false}}]}
+[WebServer] 6:21:45 AM [vite] (client) [console.warn] [2026-12-01T06:21:45.094Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'BatchGetDocuments' 0x3d13ce6d failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:batchGet?key=demo-api-key request: {"documents":["projects/demo-classroom-management/databases/(default)/documents/workspaces/ws_seed-stranger"]}
+[WebServer] 6:21:45 AM [vite] (client) [console.warn] [2026-12-01T06:21:45.109Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'Commit' 0x3d13ce6f failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:commit?key=demo-api-key request: {"writes":[{"update":{"name":"projects/demo-classroom-management/databases/(default)/documents/workspaces/ws_seed-stranger","fields":{"ownerUid":{"stringValue":"seed-stranger"},"type":{"stringValue":"personal"}}}}]}
+[WebServer] 6:21:45 AM [vite] (client) [console.warn] [2026-12-01T06:21:45.131Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'Commit' 0x3d13ce73 failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:commit?key=demo-api-key request: {"writes":[{"update":{"name":"projects/demo-classroom-management/databases/(default)/documents/platformAdmins/seed-stranger","fields":{"uid":{"stringValue":"seed-stranger"}}},"currentDocument":{"exists":false}}]}
+[WebServer] 6:21:49 AM [vite] (client) [console.warn] [2026-12-01T06:21:49.560Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'BatchGetDocuments' 0x2a13b145 failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:batchGet?key=demo-api-key request: {"documents":["projects/demo-classroom-management/databases/(default)/documents/workspaces/ws_1F6o4ybNJIJPhbW2Vrd9smtVcz32/operationReceipts/f0a6ee1f-c8ab-4ddd-b6f3-52f4d43f7065"]}
+[WebServer] 6:21:49 AM [vite] (client) [console.warn] [2026-12-01T06:21:49.592Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'BatchGetDocuments' 0x2a13b149 failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:batchGet?key=demo-api-key request: {"documents":["projects/demo-classroom-management/databases/(default)/documents/workspaces/ws_1F6o4ybNJIJPhbW2Vrd9smtVcz32/operationReceipts/f0a6ee1f-c8ab-4ddd-b6f3-52f4d43f7065"]}
+[WebServer] 6:21:50 AM [vite] (client) [console.warn] [2026-12-01T06:21:50.257Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'BatchGetDocuments' 0x1f3464ef failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:batchGet?key=demo-api-key request: {"documents":["projects/demo-classroom-management/databases/(default)/documents/workspaces/ws_kwGXRVnFgnjV14WbG9v1ECixIGiS/operationReceipts/c44c8c9f-f8c2-40ea-9e5c-77f3b181da34"]}
+[WebServer] 6:21:50 AM [vite] (client) [console.warn] [2026-12-01T06:21:50.289Z]  @firebase/firestore: Firestore (13.4.0): RestConnection RPC 'BatchGetDocuments' 0x1f3464f3 failed with error:  {"code":"permission-denied","name":"FirebaseError"} url:  http://127.0.0.1:8080/v1/projects/demo-classroom-management/databases/(default)/documents:batchGet?key=demo-api-key request: {"documents":["projects/demo-classroom-management/databases/(default)/documents/workspaces/ws_kwGXRVnFgnjV14WbG9v1ECixIGiS/operationReceipts/c44c8c9f-f8c2-40ea-9e5c-77f3b181da34"]}
+  45 passed (16.4s)

@@ -42,3 +42,31 @@ export function queryUnavailable({ times = 1 } = {}) {
     },
   };
 }
+
+/** 讀取失敗（頁面讀取與帳號確認；例如 resource-exhausted＝E3） */
+export function readFault(code, { times = 1 } = {}) {
+  let left = times;
+  return {
+    beforeRead() {
+      if (left > 0) {
+        left -= 1;
+        throw fault(code, `模擬讀取失敗（${code}）`);
+      }
+    },
+  };
+}
+
+/** 送出前暫停，直到 release()（測試「送出中登出」） */
+export function holdSubmit() {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let used = false;
+  return {
+    release: () => release(),
+    beforeSend() {
+      if (used) return undefined;
+      used = true;
+      return gate;
+    },
+  };
+}

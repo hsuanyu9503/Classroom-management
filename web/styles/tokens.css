@@ -10,4 +10,5 @@
   --color-status-denied: #9B1C2E;    --color-status-denied-bg: #FBEAEC;
   --color-status-sending: #2D5F76;   --color-status-sending-bg: #EAF1F5;
   --focus-ring: 3px solid #1A4FA0;
+  --focus-ring-on-primary: 3px solid #FFFFFF;  /* 帳號列（深色底）上的焦點；暫定 */
 }

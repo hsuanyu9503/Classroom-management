@@ -2,6 +2,7 @@
 
 > 版本：A1.3（草案）　｜　更新：2026-11-30
 > A1.8：PR #4 第 3 輪（REV-013-R3）：SDK 內部重試與提交階段納入判定、版本衝突經 SDK 提交驗證後才結案、嘗試紀錄的退役規則。
+> A1.10：M3 登入與帳號（§6.3）：登入保留方式（D-43）、每個登入工作階段一個 Firestore 實例、登出／重新登入／換帳號的生命週期（REV-013-R3）、測試建置與正式建置分開（REV-021）。
 > A1.9：PR #4 第 4 輪（REV-013-R4）：「沒有其他嘗試」改以嘗試代數判定（不只看當下的進行中數量）；記錄已結束的提交是否可能已寫入；收據不存在但版本仍允許時，不再只靠「已結束的 RPC 不會延遲套用」的假設結案。
 > A1.7：PR #4 第 2 輪複驗修正（REV-013-R2、015-R2、016-R2、018-R2）：被拒後以「唯一嘗試」判定確定未提交、收據與版本一致讀取、非普通物件契約、序列執行鎖。
 > A1.6：PR #4 獨立審查第 1 輪修正（REV-013～019）：被拒後先查收據、確認讀取只用伺服器、真正不可變的計畫與狀態、執行鎖、階段式錯誤。
@@ -308,6 +309,34 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **階段式結果**（REV-017、018、018-R2）：序列的每一步記錄 `stage`（freeze／submit／query）、狀態、錯誤碼與 quota，`run()` 永遠不丟出例外。凍結前讀取失敗＝`not_sent`（沒有命令、不查詢收據、下次重新凍結）。續傳時只有 query **正常回傳**的伺服器確認不存在（`not-found`）才自動重送；query 丟出例外時一律記為 `query-failed`（原錯誤碼放在 `cause`），不論錯誤碼為何都不自動重送；查詢失敗或被拒保留原狀態，使用者明確要求（`resendUnconfirmed`）才重送同一操作。
 - **名冊分批的座號**：凍結每一批前讀最新名冊檢查座號；凍結後到提交前若另一個分頁改了名冊，`meta/roster` 版本改變，該批得到版本衝突，所以不會產生重複座號（前提是所有名冊修改都經過 `meta/roster`）。
 - **讀取成本**：每批名冊送出前讀一次在籍清單，30 人分 8 批約多 8 次清單讀取（每次約為班級人數）。
+
+### 6.3 登入與帳號（M3，`web/src/app/`、`web/src/ui/`）
+
+| 模組 | 內容 | 依賴 Firebase |
+|---|---|---|
+| `firebase/init.js` | `initializeAuth`（登入保留方式）、`createDb`／`terminateDb`（每個工作階段一個 Firestore 實例）、`signInWithGoogle`（彈出視窗） | 是 |
+| `data/account.js` | 帳號確認 `checkAccess`（白名單 → principal）、`listClasses`、`readClass`（沒有權限＝不存在）；一律伺服器讀取 | 是 |
+| `app/session.js` | 登入工作階段的狀態與生命週期（登入、確認帳號、A4 建立個人空間、登出、重新登入、換帳號） | 否（注入） |
+| `ui/result-model.js`、`ui/result-card.js` | P4 送出結果元件（SPEC §4.3、DESIGN §4） | 否 |
+| `ui/app.js` | A1–A4、帳號列、E1–E3、班級清單與摘要（帳號隔離驗收用的最小版；C1 完整功能在 M4） | 否 |
+| `testing/e2e-hooks.js` | **只在測試建置**：注入點、模擬 Google 登入、記憶體快照、SDK 探測 | 是 |
+
+- **登入保留方式**（D-43）：`initializeAuth(app, { persistence: [browserSessionPersistence, browserLocalPersistence] })`；每次登入前依勾選呼叫 `setPersistence`。不用 `getAuth`（預設 IndexedDB），ESLint 禁止 `getAuth`、`indexedDBLocalPersistence`。已核對 `@firebase/auth` 原始碼：`browserSessionPersistence` 沒有 `_shouldAllowMigration`，啟動時不會被搬到 localStorage。
+- **帳號確認**：Google 登入且 email 已驗證 → 讀自己的 `allowlist/{小寫 email}`（不存在或非 active＝A3）→ 讀自己的 `principals/{uid}`（不存在＝A4、`disabled`＝停用）。權限確定前不讀其他文件（§6.1 已知 SDK 行為）。
+- **每個登入工作階段一個 Firestore 實例**：登入時 `createDb()`，登出、重新登入、換帳號、被動結束時 `terminate`；記憶體快取與進行中的請求一起結束，也避開「同一實例讀取被拒後不會恢復」的已知行為。工作階段以 epoch 區分，舊工作階段的非同步結果一律丟棄。
+- **生命週期**（HANDOFF §4.1 REV-013-R3 Gate）：
+
+| 事件 | 結果尚未確認的操作 | `resetAttemptRegistry()` | 畫面與記憶體 |
+|---|---|---|---|
+| 按「登出」 | 先等送出結束；有未確認者先確認（可返回）；之後捨棄 | 呼叫（退役） | 全部清空，網址回到 `#/` |
+| 「重新登入」（目前無法存取）、被動結束（其他分頁登出、登入失效） | 保留，等同一個帳號登入 | 不呼叫（保留提交歷史） | 清空（保留的操作不顯示） |
+| 之後以同一個帳號登入 | 恢復，可「查詢結果」或重送同一操作（SPEC §4.3 第 6 點） | 不呼叫 | — |
+| 之後以其他帳號登入、或偵測到帳號改變 | 捨棄 | 呼叫（退役） | 全部清空，提示「已切換帳號」 |
+
+  退役一律在所有進行中的送出結束之後。A4 的建立個人空間操作若已存在（恢復的），沿用，不產生新的 `operationId`。
+- **測試建置與正式建置**（REV-021）：`main.js` 只在 `import.meta.env.MODE === 'e2e'` 時動態匯入 `testing/e2e-hooks.js`；正式建置中這個條件是常數 false，整段與注入模組都不打包。`check:bundle` 檢查正式建置 `dist/` 不含注入標記、`__cmTest`、注入模組；`check:bundle:e2e` 檢查測試建置 `dist-e2e/` 含注入模組。E2E 另以正式建置（`vite preview`）確認頁面上沒有 `__cmTest`、載入的程式不含標記。
+- **E2E 的登入**：Auth Emulator 的 Google 彈出視窗需要載入 `apis.google.com` 的程式，E2E 不依賴外部網站，因此**測試建置**以模擬的 Google 憑證（`signInWithCredential`）取代彈出視窗；登入保留方式仍走同一個 `applyPersistence`。登入失敗（取消、彈窗被擋、網路錯誤）以 Firebase Auth 的錯誤碼注入。**正式的彈出視窗流程沒有自動化測試**。
+- **瀏覽器 storage**：只有 Firebase Auth 的登入憑證（`firebase:authUser:*`，sessionStorage 或 localStorage）。另外 Firebase SDK（`@firebase/app`）會自行建立 IndexedDB `firebase-heartbeat-database`，內容只有「上次送出使用統計的日期」（E2E 讀出全部內容確認沒有帳號或資料）。
 
 ## 7. 技術選擇
 
