@@ -1,6 +1,7 @@
 # ARCHITECTURE｜系統架構、資料模型與權限（Spark 版）
 
 > 版本：A1.3（草案）　｜　更新：2026-11-30
+> A1.8：PR #4 第 3 輪（REV-013-R3）：SDK 內部重試與提交階段納入判定、版本衝突經 SDK 提交驗證後才結案、嘗試紀錄的退役規則。
 > A1.7：PR #4 第 2 輪複驗修正（REV-013-R2、015-R2、016-R2、018-R2）：被拒後以「唯一嘗試」判定確定未提交、收據與版本一致讀取、非普通物件契約、序列執行鎖。
 > A1.6：PR #4 獨立審查第 1 輪修正（REV-013～019）：被拒後先查收據、確認讀取只用伺服器、真正不可變的計畫與狀態、執行鎖、階段式錯誤。
 > A1.5：M2 資料存取層（§6.2）。
@@ -280,13 +281,15 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 **實作上的決定**（M2）：
 - **時間戳記**：組裝時用佔位符 `TS`，送出前換成 `serverTimestamp()`；修訂的 `changedFields` 把時間戳記欄位一律算成變動。
 - **第一次登入**（D-37 例外）：交易改讀自己的 principal；已存在時以收據判斷「本操作已完成」，否則回報衝突（`ALREADY_BOOTSTRAPPED`，確定未寫入）。
-- **送出被拒時的確認**（REV-013、REV-013-R2）：
-  - **一致讀取**：在同一個唯讀交易中讀原 `operationId` 的收據與目標版本，兩者是同一時間點的內容；bootstrap 先讀自己的 principal。
-  - 相同收據＝**已完成**；不同收據＝**MISMATCH**（不論第幾次嘗試）。
-  - **確定未提交**只在「這個 `operationId` 只有這一次嘗試、而這次被拒」時成立（被拒的交易不寫入任何文件）。此時：收據不存在且版本已改變＝**衝突**，否則＝**未獲允許**；確認讀取也被拒＝**未獲允許**（真正的第一次未獲允許）。
-  - 先前結果不明，或同一操作有其他嘗試：**無法確認**＝結果尚未確認／目前無法存取，不以「目前沒有權限」推論先前未寫入。
-  - **前提（不變條件）**：`operationId` 由命令工廠在這個分頁產生，只存在這個分頁的記憶體中，不傳給其他分頁、實例或 client（SPEC §4.3 第 5 點）。`submit.js` 以模組內的嘗試紀錄涵蓋同一分頁中所有 Firestore 實例；登出時由 M3 呼叫 `resetAttemptRegistry()`。若日後要讓凍結操作跨分頁或持久化，必須重新設計這個判定。
-  - 背景：Emulator 的交易用鎖，兩個分頁同時送出時，後送出的一方得到 `permission-denied`（正式環境為 `aborted` 後由 SDK 重試）。
+- **確定未提交的判定**（REV-013、R2、R3）：
+  - **SDK 行為**（firebase 13.4.0／`@firebase/firestore` 4.20.0，已核對原始碼）：`runTransaction` 最多 5 次；提交錯誤為 `aborted`、`failed-precondition`、`already-exists` 或非永久性錯誤（`unavailable`、`deadline-exceeded`、`internal`、`unknown`、`cancelled`、`resource-exhausted`、`unauthenticated`）時，重新執行整個 callback；callback 丟出的錯誤不重試、不提交；callback 正常回傳時，對讀過但沒有寫的文件附上驗證前提（VerifyMutation）一起提交。
+  - **提交階段**：callback 產生寫入、交給 SDK 提交時，標記這個 `operationId` 的 `reachedCommit`。之後的提交可能已在伺服器套用、只是回應遺失（SDK 會再執行 callback），所以不再以「這次被拒」推論未提交。
+  - **版本衝突與已建立**：callback 不丟出例外，改為回傳結果、**交給 SDK 提交驗證**讀過的收據與目標。驗證成功＝「收據不存在、版本不符」在提交時同時成立；若收據在讀取後出現，驗證失敗，SDK 重新執行 callback 而讀到收據（已完成或 MISMATCH）。驗證成功且同一操作沒有其他嘗試在進行中＝**衝突**（確定未寫入）；有其他嘗試＝**結果尚未確認**。驗證提交本身無法完成＝結果尚未確認。
+  - **被拒時**：先做一致讀取（唯讀交易，提交時驗證）。相同收據＝已完成、不同收據＝MISMATCH。「確定未提交」只採用兩種證據：(1) **從未寫入**（從來沒有 callback 走到提交階段，且沒有其他嘗試在進行中）；(2) **伺服器驗證收據不存在**且沒有其他嘗試在進行中。證據成立時：版本已改變＝衝突、未改變＝未獲允許；先前結果不明＝目前無法存取（SPEC §4.3）。證據不成立＝結果尚未確認／目前無法存取。不以「目前沒有權限」推論先前未寫入。
+  - **假設**（只經人工檢視）：已向 client 回報錯誤而結束的提交 RPC，不會在之後的驗證讀取完成後才被伺服器套用。
+  - **前提（不變條件）**：`operationId` 只存在產生它的分頁記憶體中，不傳給其他分頁、實例或 client（SPEC §4.3 第 5 點）；同一分頁的所有嘗試都由 `submit.js` 的嘗試紀錄涵蓋。
+  - **嘗試紀錄的生命週期**：`resetAttemptRegistry()` 在有操作執行中時拒絕；清除時已知的 `operationId` 轉為**已退役**，之後送出一律回 `ERROR`（`OPERATION_RETIRED`），不會被誤認為全新的首次操作。M3 的規則見 HANDOFF §4.1 REV-013-R3 Gate。
+  - 背景：Emulator 的交易用鎖，兩個分頁同時送出時，後送出的一方可能得到 `permission-denied`（正式環境為 `aborted` 後由 SDK 重試）。
 - **確認用的讀取只用伺服器**（REV-014）：查詢結果、被拒後確認、名冊凍結前的最新名冊，一律 `getDocFromServer`／`getDocsFromServer`，並拒絕 `fromCache` 或 `hasPendingWrites` 的快照（`STALE_READ`）；離線或被拒時丟出例外，**不回傳快取**，也不當成「不存在」。交易內的讀取本來就由伺服器提供。
 - **查詢結果的第一次登入例外**（REV-019）：`workspace.bootstrap` 先讀自己的 principal；不存在或個人空間不是 `ws_{uid}` 時，伺服器確認本操作尚未提交（`not-found`），**不讀**無權限的收據路徑（避免 SDK 記住被拒）。
 - **不可變**（REV-015、REV-015-R2）：命令、匯入計畫、序列步驟、多格課表的 steps、操作與序列的狀態快照，都是與呼叫者隔離（深複製）、深度凍結的副本；`deepFreeze` 即使父物件已凍結也處理子物件。`deepCopy` 的支援型別：基本型別、普通物件（prototype 為 `Object.prototype` 或 `null`）、陣列、`TS` 佔位符、Timestamp（不可變的值型別，保留原物件並凍結）；其他物件（Date、Map、Set、一般類別）一律拒絕。輸入邊界：`batchSize` 1–4 的整數、最新名冊版本 0 以上的整數、`workspaceId`／`classId`／actor 必填。

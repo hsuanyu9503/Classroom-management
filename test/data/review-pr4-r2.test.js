@@ -73,6 +73,38 @@ describe('REV-013-R2 被拒後：區分確定未提交與無法確認', () => {
     assert.equal((await classDoc()).version, 2);
   });
 
+  it('R3-B 主交易中「讀收據」與「讀目標版本」之間，同一操作由另一個請求提交：不得回報衝突（Emulator 實際時序）', async () => {
+    const cmd = rename('主交易期間提交');
+    let other;
+    const hooks = {
+      async duringTransaction() {
+        if (!other) other = submitCommand(owner(), cmd); // 不等待：Emulator 的交易鎖可能讓它等到本交易結束
+        await sleep(300);
+      },
+    };
+    const r = await submitCommand(owner(), cmd, { hooks });
+    assert.notEqual(r.status, SubmitStatus.CONFLICT);
+    assert.ok([SubmitStatus.COMPLETED, SubmitStatus.UNKNOWN].includes(r.status), r.status);
+    assert.equal((await other).status, SubmitStatus.COMPLETED);
+    assert.equal((await classDoc()).version, 2);
+  });
+
+  it('R3-B 主交易期間另一個**不同**操作改了目標：正常版本衝突仍正確結案（Emulator）', async () => {
+    const mine = rename('我的');
+    let other;
+    const hooks = {
+      async duringTransaction() {
+        if (!other) other = submitCommand(owner(), rename('別人的'));
+        await sleep(300);
+      },
+    };
+    const r = await submitCommand(owner(), mine, { hooks });
+    const o = await other;
+    // 兩者之一完成、另一個衝突（確定未寫入），不會兩個都完成
+    assert.deepEqual([r.status, o.status].sort(), [SubmitStatus.COMPLETED, SubmitStatus.CONFLICT].sort());
+    assert.equal((await classDoc()).version, 2);
+  });
+
   it('bootstrap 並行（同一命令）：兩邊都是已完成，只建立一次', async () => {
     const fresh = { uid: 'r2fresh', email: 'r2fresh@example.test' };
     await submitCommand(dbAs(env, USERS.admin), C.allowlistAdd({ actor: USERS.admin, adminHome: ADMIN_HOME, email: fresh.email, expectedVersion: 0 }));

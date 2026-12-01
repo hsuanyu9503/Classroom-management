@@ -45,64 +45,90 @@ async function lookupReceipt(db, cmd) {
   return receipt ? { found: true, receipt } : { found: false };
 }
 
-// ───────────── 同一 operationId 的嘗試紀錄（REV-013-R2） ─────────────
-// 「確定未提交」只在**這個 operationId 只有這一次嘗試、而這次被拒**時成立（被拒的交易不會寫入任何文件）。
-// 不以「目前沒有權限」推論先前未寫入。
+// ───────────── 同一 operationId 的嘗試紀錄（REV-013-R2、R3） ─────────────
 // 前提（不變條件）：operationId 由命令工廠在這個分頁產生（UUID v4），只存在這個分頁的記憶體中，
-// 不會傳給其他分頁、實例或 client（SPEC §4.3 第 5 點：凍結操作只在記憶體中）。
-// 因此同一 operationId 的所有嘗試都經過這個模組，這裡的紀錄涵蓋同一分頁中的所有 Firestore 實例。
+// 不會傳給其他分頁、實例或 client（SPEC §4.3 第 5 點）。因此同一 operationId 的所有嘗試都經過這個模組，
+// 這裡的紀錄涵蓋同一分頁中所有 Firestore 實例。
+//
+// 每個 operationId 記錄：
+//   started：submitCommand 呼叫次數；inFlight：進行中的呼叫數；
+//   reachedCommit：是否曾有任何一次交易 callback 走到提交階段（產生寫入並交給 SDK 提交）。
+//   SDK（@firebase/firestore 4.20.0 TransactionRunner）在提交錯誤可重試時會重新執行 callback；
+//   第一次提交可能已在伺服器套用、只是回應遺失，所以 callback 走到提交階段之後，就不能再以
+//   「這次被拒」推論未提交（REV-013-R3 A）。
+// 清除紀錄（換帳號、登出）時，已知的 operationId 轉為「已退役」，之後不能再送出（REV-013-R3 C）。
 const attempts = new Map();
+const retired = new Set();
 
 function beginAttempt(operationId) {
-  const a = attempts.get(operationId) ?? { started: 0, inFlight: 0 };
+  const a = attempts.get(operationId) ?? { started: 0, inFlight: 0, reachedCommit: false };
   a.started += 1;
   a.inFlight += 1;
   attempts.set(operationId, a);
   return a;
 }
 
-/** 這個 operationId 至今只有這一次嘗試，且沒有其他嘗試正在進行 */
-const isSoleAttempt = (a) => a.started === 1 && a.inFlight === 1;
-
-/** 登出或換帳號時清除（M3）；測試也使用 */
-export function resetAttemptRegistry() {
+/**
+ * 清除嘗試紀錄（M3：換帳號或登出時呼叫；同帳號重新登入、仍保留未確認操作時**不得**呼叫）。
+ * - 有操作執行中時拒絕（除非 force，只供測試）。
+ * - 已知的 operationId 轉為已退役：之後送出一律回 ERROR（OPERATION_RETIRED），不會被誤認為全新的首次操作。
+ */
+export function resetAttemptRegistry({ force = false } = {}) {
+  const running = [...attempts.values()].some((a) => a.inFlight > 0);
+  if (running && !force) throw new Error('有操作執行中，不能清除嘗試紀錄');
+  for (const op of attempts.keys()) retired.add(op);
   attempts.clear();
+  if (force) retired.clear();
 }
 
-async function runCommandTransaction(db, cmd) {
+/**
+ * 主交易。callback 的結果：
+ *   { kind: 'committed' }：產生寫入，交給 SDK 提交（標記 reachedCommit）；
+ *   { kind: 'replay' }：收據已存在且命令相同；
+ *   { kind: 'conflict' }／{ kind: 'already' }：沒有寫入，**由 SDK 提交驗證**讀過的文件
+ *     （REV-013-R3 B：不在 callback 內丟出例外提前結案）。SDK 對讀過但沒有寫的文件附上驗證前提，
+ *     若收據在讀取後被建立或目標版本又改變，提交失敗並重新執行 callback；提交成功表示
+ *     「收據不存在、目標版本不符」在提交的時間點同時成立。
+ *   收據已存在但命令不同：丟出 OPERATION_REUSE_MISMATCH（收據建立後不會改變，可以直接結案）。
+ */
+async function runCommandTransaction(db, cmd, entry, hooks = {}) {
+  let calledHook = false;
   return runTransaction(db, async (tx) => {
     // 第 1 步：是否已提交
     if (cmd.commandType === 'workspace.bootstrap') {
       const principal = txData(await tx.get(doc(db, principalPath(cmd.principalId))));
       if (principal) {
         // 已經有 principal：只有「本操作建立的」才算已完成，以收據判斷（principal 之後可能被管理者更新）。
-        // 個人空間不是 ws_{uid}（例如 seed 帳號）時，不可能是本操作建立的。
-        if (principal.homeWorkspaceId !== cmd.workspaceId) {
-          throw new DataError(DataErrorCode.ALREADY_BOOTSTRAPPED, '這個帳號已經建立個人空間');
-        }
+        // 個人空間不是 ws_{uid}（例如 seed 帳號）時，不可能是本操作建立的，不讀收據路徑。
+        if (principal.homeWorkspaceId !== cmd.workspaceId) return { kind: 'already' };
         const receipt = txData(await tx.get(doc(db, receiptPath(cmd.workspaceId, cmd.operationId))));
-        if (!receipt) throw new DataError(DataErrorCode.ALREADY_BOOTSTRAPPED, '這個帳號已經建立個人空間');
+        if (!receipt) return { kind: 'already' };
         assertSameCommand(receipt, cmd);
-        return { receipt, replayed: true };
+        return { kind: 'replay', receipt };
       }
     } else {
       const receipt = txData(await tx.get(doc(db, receiptPath(cmd.workspaceId, cmd.operationId))));
       if (receipt) {
         assertSameCommand(receipt, cmd);
-        return { receipt, replayed: true };
+        return { kind: 'replay', receipt };
       }
     }
+    // 測試注入點：「讀收據」與「讀目標版本」之間（只由測試傳入）
+    if (hooks.duringTransaction && !calledHook) { calledHook = true; await hooks.duringTransaction(cmd); }
 
     // 第 2 步：目標與附帶文件，檢查版本
     const before = txData(await tx.get(doc(db, cmd.targetPath)));
+    const currentVersion = before ? before.version : 0;
+    if (currentVersion !== cmd.expectedVersion) return { kind: 'conflict', currentVersion };
     const reads = {};
     for (const p of cmd.reads) reads[p] = txData(await tx.get(doc(db, p)));
     const writes = buildWrites(cmd, { before, reads });
 
-    // 第 3 步：寫入
+    // 第 3 步：寫入（之後由 SDK 提交；從這裡開始，這個 operationId 可能已經寫入）
     for (const { path, data } of writes) tx.set(doc(db, path), materialize(data, serverTimestamp));
+    entry.reachedCommit = true;
     const receipt = writes.find((x) => x.path === receiptPath(cmd.workspaceId, cmd.operationId)).data;
-    return { receipt: { ...receipt, committedAt: null }, replayed: false };
+    return { kind: 'committed', receipt: { ...receipt, committedAt: null } };
   });
 }
 
@@ -110,30 +136,43 @@ async function runCommandTransaction(db, cmd) {
  * 送出凍結命令，回傳送出結果（不丟出例外）。
  * @param {import('firebase/firestore').Firestore} db
  * @param {object} cmd 凍結的命令（commands.js）
- * @param {{ afterUnknown?: boolean, hooks?: { beforeSend?: Function, afterCommit?: Function, beforeDeniedCheck?: Function } }} [options]
- *   afterUnknown：這個操作先前已經「結果尚未確認」（影響 permission-denied 的解讀；SPEC §4.3）
+ * @param {{ afterUnknown?: boolean, hooks?: { beforeSend?: Function, afterCommit?: Function, beforeDeniedCheck?: Function, duringConfirm?: Function } }} [options]
+ *   afterUnknown：這個操作先前已經「結果尚未確認」（SPEC §4.3：之後重送被拒＝結果仍未確認，目前無法存取）
  * @returns {Promise<{ status: string, quota?: boolean, code?: string, stage?: string, receipt?: object, replayed?: boolean, details?: unknown }>}
  */
 export async function submitCommand(db, cmd, { afterUnknown = false, hooks = {} } = {}) {
-  const attempt = beginAttempt(cmd.operationId);
+  if (retired.has(cmd.operationId)) {
+    // 換帳號後的舊操作：不送出（REV-013-R3 C）
+    return { status: SubmitStatus.ERROR, quota: false, code: 'OPERATION_RETIRED', stage: 'submit' };
+  }
+  const entry = beginAttempt(cmd.operationId);
   try {
     if (hooks.beforeSend) await hooks.beforeSend(cmd);
-    const result = await runCommandTransaction(db, cmd);
-    if (hooks.afterCommit) await hooks.afterCommit(cmd, result);
-    return { status: SubmitStatus.COMPLETED, stage: 'submit', receipt: result.receipt, replayed: result.replayed };
+    const out = await runCommandTransaction(db, cmd, entry, hooks);
+    if (out.kind === 'conflict' || out.kind === 'already') {
+      // 提交驗證成功：收據不存在、目標版本不符同時成立。
+      // 沒有其他同一操作的嘗試在進行中 → 這個 operationId 確定未提交（先前的嘗試都已結束且沒有留下收據）。
+      const code = out.kind === 'conflict' ? DataErrorCode.VERSION_CONFLICT : DataErrorCode.ALREADY_BOOTSTRAPPED;
+      if (entry.inFlight === 1) {
+        return { status: SubmitStatus.CONFLICT, quota: false, code, stage: 'submit', details: { expectedVersion: cmd.expectedVersion, currentVersion: out.currentVersion } };
+      }
+      return { status: SubmitStatus.UNKNOWN, quota: false, code, stage: 'submit', details: { reason: 'other-attempts' } };
+    }
+    if (hooks.afterCommit) await hooks.afterCommit(cmd, out);
+    return { status: SubmitStatus.COMPLETED, stage: 'submit', receipt: out.receipt, replayed: out.kind === 'replay' };
   } catch (err) {
     const c = classifyError(err, { afterUnknown });
     if (c.status === SubmitStatus.FORBIDDEN || c.status === SubmitStatus.UNKNOWN_FORBIDDEN) {
-      return await confirmAfterDenied(db, cmd, { denied: c, afterUnknown, attempt, hooks });
+      return await confirmAfterDenied(db, cmd, { denied: c, afterUnknown, entry, hooks });
     }
     return { ...c, stage: 'submit', details: err?.details };
   } finally {
-    attempt.inFlight -= 1;
+    entry.inFlight -= 1;
   }
 }
 
 /**
- * 一致讀取（唯讀交易）：收據與目標版本在同一個交易中讀取，兩者是同一時間點的內容（REV-013-R2）。
+ * 一致讀取（唯讀交易）：收據與目標版本在同一個交易中讀取，提交時由 SDK 驗證，兩者是同一時間點的內容。
  * bootstrap 先讀自己的 principal（REV-019）：不存在或個人空間不是 ws_{uid} 時不讀收據路徑。
  * hooks.duringConfirm：測試注入點，位於「讀收據」與「讀目標版本」之間。
  */
@@ -160,24 +199,23 @@ async function consistentLookup(db, cmd, hooks) {
 }
 
 /**
- * 送出被拒之後的確認（REV-013、REV-013-R2）。
- * 以一致讀取（唯讀交易）向伺服器讀原 operationId 的收據與目標版本：
- *   - 相同收據 → 已完成；不同收據 → MISMATCH（不論是不是第一次嘗試）。
- *   - 收據不存在：
- *     - 這個 operationId 只有這一次嘗試（isSoleAttempt）且先前沒有結果不明：**確定未提交**
- *       → 目標版本已改變＝衝突，否則＝未獲允許（真正的第一次未獲允許）；
- *     - 否則（先前結果不明、或同一操作有其他嘗試）：無法確認 → 結果尚未確認／目前無法存取。
- *   - 確認讀取失敗：
- *     - 只有這一次嘗試、且確認讀取也被拒：確定未提交，原因是沒有權限 → 未獲允許；
- *     - 其他：無法確認 → 結果尚未確認（被拒時為目前無法存取）。
- * 「確定未提交」的依據是「只有這一次嘗試且這次被拒」，**不是**「目前沒有權限」。
- * 背景：Emulator 的交易用鎖，兩個分頁同時送出時，後送出的一方得到 permission-denied（正式環境為 aborted 後重試）。
+ * 送出被拒之後的確認（REV-013、R2、R3）。「確定未提交」只採用兩種可靠證據：
+ *   (1) 從未寫入：這個 operationId 從來沒有任何一次交易 callback 走到提交階段（reachedCommit 為 false），
+ *       而且沒有其他嘗試在進行中——沒有任何寫入曾經送往伺服器；
+ *   (2) 伺服器驗證：一致讀取（唯讀交易，提交時驗證）確認收據不存在，而且沒有其他嘗試在進行中。
+ * 判定：
+ *   - 相同收據＝已完成；不同收據＝MISMATCH；
+ *   - 收據不存在（證據 2）：先前結果不明＝目前無法存取（SPEC §4.3）；否則版本已改變＝衝突、未改變＝未獲允許；
+ *   - 確認讀取失敗：證據 1 成立＝未獲允許；否則＝結果尚未確認（被拒時為目前無法存取）；
+ *   - 同一操作有其他嘗試在進行中＝結果尚未確認。
+ * 不以「目前沒有權限」推論先前未寫入。
  */
-async function confirmAfterDenied(db, cmd, { denied, afterUnknown, attempt, hooks }) {
-  const unconfirmed = (code, extra = {}) => ({
-    status: denied.status === SubmitStatus.UNKNOWN_FORBIDDEN || extra.forbidden ? SubmitStatus.UNKNOWN_FORBIDDEN : SubmitStatus.UNKNOWN,
-    quota: !!extra.quota, code, stage: 'confirm', details: { reason: extra.reason },
+async function confirmAfterDenied(db, cmd, { denied, afterUnknown, entry, hooks }) {
+  const unconfirmed = (code, { quota = false, forbidden = false, reason } = {}) => ({
+    status: afterUnknown || forbidden ? SubmitStatus.UNKNOWN_FORBIDDEN : SubmitStatus.UNKNOWN,
+    quota, code, stage: 'confirm', details: { reason },
   });
+  const forbiddenResult = { status: SubmitStatus.FORBIDDEN, quota: false, code: denied.code, stage: 'submit' };
 
   let look;
   try {
@@ -185,8 +223,8 @@ async function confirmAfterDenied(db, cmd, { denied, afterUnknown, attempt, hook
     look = await consistentLookup(db, cmd, hooks);
   } catch (err) {
     const c = classifyError(err, { afterUnknown: true });
-    const definite = !afterUnknown && isSoleAttempt(attempt);
-    if (definite && c.status === SubmitStatus.UNKNOWN_FORBIDDEN) return { ...denied, stage: 'submit' };
+    const neverWrote = !entry.reachedCommit && entry.inFlight === 1;
+    if (neverWrote && !afterUnknown) return forbiddenResult;
     return unconfirmed(c.code, { quota: c.quota, forbidden: c.status === SubmitStatus.UNKNOWN_FORBIDDEN, reason: 'confirm-read-failed' });
   }
 
@@ -196,19 +234,17 @@ async function confirmAfterDenied(db, cmd, { denied, afterUnknown, attempt, hook
     return { status: SubmitStatus.MISMATCH, quota: false, code: DataErrorCode.OPERATION_REUSE_MISMATCH, stage: 'confirm', details: { differences } };
   }
 
-  if (afterUnknown || !isSoleAttempt(attempt)) {
-    // 收據在讀取的時間點不存在，但先前的嘗試結果不明或同一操作有其他嘗試：無法確認
-    return unconfirmed(denied.code, { reason: 'other-attempts' });
-  }
+  if (entry.inFlight !== 1) return unconfirmed(denied.code, { reason: 'other-attempts' });
+  if (afterUnknown) return unconfirmed(denied.code, { forbidden: true, reason: 'after-unknown' });
 
-  // 只有這一次嘗試，這次被拒，收據不存在：確定未提交
+  // 伺服器驗證收據不存在、沒有其他嘗試：確定未提交
   if (look.targetVersion !== cmd.expectedVersion) {
     return {
       status: SubmitStatus.CONFLICT, quota: false, code: DataErrorCode.VERSION_CONFLICT, stage: 'confirm',
       details: { expectedVersion: cmd.expectedVersion, currentVersion: look.targetVersion },
     };
   }
-  return { ...denied, stage: 'submit' };
+  return forbiddenResult;
 }
 
 /**
