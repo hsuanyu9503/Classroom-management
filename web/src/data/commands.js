@@ -6,7 +6,7 @@
 // apply 在交易中依讀到的目標內容產生寫入後的內容（不含版本與戳記，由 template.js 補上）。
 // 不依賴 Firebase SDK：時間戳記以 TS 佔位符表示。
 import { DataError, DataErrorCode } from './errors.js';
-import { TS, deepFreeze } from './values.js';
+import { TS, immutableCopy } from './values.js';
 import { allowlistPath, classPath, enrollmentPath, principalPath, rosterPath, schedulePath, slotPath, changePath, studentPath } from './paths.js';
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -26,6 +26,11 @@ function requireActor(actor) {
   return actor;
 }
 
+function requireScope(workspaceId, classId) {
+  if (typeof workspaceId !== 'string' || !workspaceId) throw invalid('缺少 workspaceId');
+  if (classId !== null && (typeof classId !== 'string' || !classId)) throw invalid('classId 必須是字串或 null');
+}
+
 function requireVersion(v) {
   if (!Number.isInteger(v) || v < 0) throw invalid('expectedVersion 必須是 0 以上的整數');
   return v;
@@ -33,9 +38,11 @@ function requireVersion(v) {
 
 /** 組出凍結的命令；所有工廠共用 */
 function command({ operationId = newOperationId(), actor, commandType, targetType, targetId, targetPath, workspaceId, classId = null, expectedVersion, intent, reads = [] }) {
-  if (!UUID_V4.test(operationId)) throw invalid('operationId 必須是 UUID v4');
+  if (typeof operationId !== 'string' || !UUID_V4.test(operationId)) throw invalid('operationId 必須是 UUID v4');
   requireActor(actor);
-  return deepFreeze({
+  requireScope(workspaceId, classId);
+  // 與呼叫者的輸入隔離：複製後深度凍結，呼叫者之後修改自己的物件不影響命令（REV-015）
+  return immutableCopy({
     operationId,
     commandType,
     targetType,

@@ -18,6 +18,7 @@ export const DataErrorCode = Object.freeze({
   OPERATION_REUSE_MISMATCH: 'OPERATION_REUSE_MISMATCH',
   ALREADY_BOOTSTRAPPED: 'ALREADY_BOOTSTRAPPED',
   INVALID_COMMAND: 'INVALID_COMMAND',
+  STALE_READ: 'STALE_READ', // 讀到快取或本機待寫入，不能作為確認依據（REV-014）
 });
 
 export class DataError extends Error {
@@ -39,6 +40,7 @@ const UNKNOWN_CODES = new Set([
   'unknown',
   'data-loss',
   'resource-exhausted',
+  DataErrorCode.STALE_READ,
 ]);
 
 const DENIED_CODES = new Set(['permission-denied', 'unauthenticated']);

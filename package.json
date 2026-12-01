@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "test": "npm run test:unit",
-    "test:unit": "node --test \"test/unit/**/*.test.js\"",
+    "test:unit": "node --test --experimental-test-module-mocks \"test/unit/**/*.test.js\"",
     "test:e2e": "playwright test",
     "emulators": "firebase emulators:start --project demo-classroom-management",
     "test:emulator-smoke": "firebase emulators:exec --project demo-classroom-management --only auth,firestore \"node scripts/emulator-smoke.mjs && node seed/load.mjs\"",

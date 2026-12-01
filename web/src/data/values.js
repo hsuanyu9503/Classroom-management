@@ -44,11 +44,28 @@ export function materialize(value, tsFactory) {
   return value;
 }
 
-/** 深度凍結（凍結操作用；SPEC §4.3 第 1 點） */
-export function deepFreeze(value) {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+/**
+ * 深度凍結（凍結操作用；SPEC §4.3 第 1 點）。
+ * 父物件已經凍結時仍會處理子物件（REV-015）；以 WeakSet 避免循環參照。
+ */
+export function deepFreeze(value, seen = new WeakSet()) {
+  if (value && typeof value === 'object' && !seen.has(value)) {
+    seen.add(value);
+    for (const v of Object.values(value)) deepFreeze(v, seen);
     Object.freeze(value);
-    for (const v of Object.values(value)) deepFreeze(v);
   }
   return value;
+}
+
+/** 深複製：map 與 list 逐層複製；其他物件（例如 Firestore Timestamp）保留原物件 */
+export function deepCopy(value) {
+  if (isTs(value)) return value; // 佔位符以身分辨識，不能複製
+  if (Array.isArray(value)) return value.map(deepCopy);
+  if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, deepCopy(v)]));
+  return value;
+}
+
+/** 與呼叫者隔離、深度凍結的副本（REV-015：計畫、命令、序列與操作狀態） */
+export function immutableCopy(value) {
+  return deepFreeze(deepCopy(value));
 }

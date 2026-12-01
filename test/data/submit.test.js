@@ -131,7 +131,7 @@ describe('SPEC §5 第 11 項：結果不明之後帳號被撤銷', () => {
     assert.equal(op.getState().status, SubmitStatus.UNKNOWN_FORBIDDEN);
     await op.query();
     assert.equal(op.getState().status, SubmitStatus.UNKNOWN_FORBIDDEN);
-    assert.equal(op.command, cmd);
+    assert.deepEqual(op.command, cmd);
   });
 });
 

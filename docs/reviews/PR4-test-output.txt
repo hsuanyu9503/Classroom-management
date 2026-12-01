@@ -1,0 +1,567 @@
+# PR #4 第 1 輪修正後的測試原始輸出（TAP 結果行；本機 Node v22.23.5＋Firestore Emulator）
+
+## npm run test:unit
+    ok 1 - VERSION_CONFLICT → conflict
+    ok 2 - ALREADY_BOOTSTRAPPED → conflict
+    ok 3 - OPERATION_REUSE_MISMATCH → mismatch
+    ok 4 - permission-denied → forbidden
+    ok 5 - permission-denied（結果不明之後） → unknown_forbidden
+    ok 6 - unauthenticated（結果不明之後） → unknown_forbidden
+    ok 7 - unavailable → unknown
+    ok 8 - deadline-exceeded → unknown
+    ok 9 - aborted → unknown
+    ok 10 - resource-exhausted → unknown
+    ok 11 - TypeError → unknown
+    ok 12 - invalid-argument → error
+    ok 13 - invalid-argument（結果不明之後） → unknown
+    ok 14 - resource-exhausted 標示免費額度用完（E3），其他不標示
+ok 1 - classifyError（ARCHITECTURE §6 錯誤對應）
+    ok 1 - deepEqual：map、list、有 isEqual 的物件
+    ok 2 - changedFields：排序、不重複、時間戳記一定算變動
+    ok 3 - materialize：遞迴換掉佔位符
+ok 2 - values
+    ok 1 - 涵蓋全部 13 種命令
+    ok 2 - workspace.bootstrap：intent 欄位符合契約，命令深度凍結
+    ok 3 - allowlist.add：intent 欄位符合契約，命令深度凍結
+    ok 4 - allowlist.revoke：intent 欄位符合契約，命令深度凍結
+    ok 5 - principal.disable：intent 欄位符合契約，命令深度凍結
+    ok 6 - class.create：intent 欄位符合契約，命令深度凍結
+    ok 7 - class.update：intent 欄位符合契約，命令深度凍結
+    ok 8 - class.archive：intent 欄位符合契約，命令深度凍結
+    ok 9 - roster.add：intent 欄位符合契約，命令深度凍結
+    ok 10 - roster.deactivate：intent 欄位符合契約，命令深度凍結
+    ok 11 - roster.changeSeat：intent 欄位符合契約，命令深度凍結
+    ok 12 - schedule.update：intent 欄位符合契約，命令深度凍結
+    ok 13 - timetableSlot.set：intent 欄位符合契約，命令深度凍結
+    ok 14 - timetableChange.set：intent 欄位符合契約，命令深度凍結
+    ok 15 - operationId 必須是 UUID v4；沒有指定時自動產生
+    ok 16 - 名冊一批 1–4 人（D-40）
+    ok 17 - bootstrap 的空間一律是 ws_{uid}
+ok 3 - 命令工廠（intent 契約、凍結）
+    ok 1 - workspace.bootstrap：相同命令＝相同；不同輸入＝不同
+    ok 2 - allowlist.add：相同命令＝相同；不同輸入＝不同
+    ok 3 - allowlist.revoke：相同命令＝相同；不同輸入＝不同
+    ok 4 - principal.disable：相同命令＝相同；不同輸入＝不同
+    ok 5 - class.create：相同命令＝相同；不同輸入＝不同
+    ok 6 - class.update：相同命令＝相同；不同輸入＝不同
+    ok 7 - class.archive：相同命令＝相同；不同輸入＝不同
+    ok 8 - roster.add：相同命令＝相同；不同輸入＝不同
+    ok 9 - roster.deactivate：相同命令＝相同；不同輸入＝不同
+    ok 10 - roster.changeSeat：相同命令＝相同；不同輸入＝不同
+    ok 11 - schedule.update：相同命令＝相同；不同輸入＝不同
+    ok 12 - timetableSlot.set：相同命令＝相同；不同輸入＝不同
+    ok 13 - timetableChange.set：相同命令＝相同；不同輸入＝不同
+    ok 14 - expectedVersion 不同也算不同（相同版本、不同版本都要比對）
+    ok 15 - 比對欄位涵蓋 ARCHITECTURE §6 的命令欄位
+ok 4 - 完整命令比對（M2 Gate：同一 operationId、不同輸入 → OPERATION_REUSE_MISMATCH）
+    ok 1 - 版本不符時丟出 VERSION_CONFLICT，不產生寫入
+    ok 2 - 產生目標、修訂、收據、事件、稽核；修訂 changedFields 正確
+    ok 3 - roster.add：每人一份學生與在籍，帶本次 operationId
+ok 5 - buildWrites（受控寫入樣板）
+    ok 1 - 送出中再按：只送一次（第 9 項）
+    ok 2 - 結果不明 → 查詢到收據 → 已完成（第 10 項）
+    ok 3 - 結果不明 → 查不到 → 仍是尚未確認；重送沿用同一命令並標記 afterUnknown
+    ok 4 - 結果不明之後被拒：目前無法存取，保留原操作，之後仍可查詢或重送（第 11 項）
+    ok 5 - 衝突、未獲允許、MISMATCH 之後不再送出
+    ok 6 - 額度用完：尚未確認＋quota（第 15 項），不是已完成
+    ok 7 - createOperationSlot：未解決的操作存在時不能開始新的操作
+ok 6 - createOperation（SPEC §4.3）
+    ok 1 - stopOnFailure：停在第一個未完成的步驟，續傳時先查詢結果不明的步驟
+    ok 2 - 結果不明且查不到：以同一命令重送（afterUnknown）
+    ok 3 - 不停止模式：一格衝突不阻擋其他格；衝突的格子不自動重送
+    ok 4 - freeze 只呼叫一次；freeze 回報衝突時不送出
+ok 7 - createSequence（REV-010、REV-012）
+    ok 1 - 檢查空白姓名、座號格式、來源中重複座號、座號已被占用；有錯誤時不分批
+    ok 2 - 重新匯入相同資料：提示重複、不建立新學生
+    ok 3 - 每批最多 4 人；計畫一次凍結批次、operationId、學生與在籍 ID
+    ok 4 - rosterBatchFreezer：以最新版本為 expectedVersion；座號被他人占用時這批衝突
+ok 8 - planRosterImport（REV-010；SPEC §5 第 5 項）
+    ok 1 - 每格一個凍結命令；同一格不能出現兩次
+ok 9 - planSlotEdits（REV-012）
+    ok 1 - 接受儲存庫內的 Emulator 設定（demo- 專案）
+    ok 2 - Emulator 設定與 firebase.json 的埠號一致
+    ok 3 - 開發模式拒絕非 demo- 專案
+    ok 4 - 非開發模式接受正式專案設定，且沒有 Emulator
+    ok 5 - 正式專案不得設定 emulators
+    ok 6 - demo- 專案必須設定 Auth 與 Firestore Emulator
+    ok 7 - Emulator 只能連本機、埠號必須合法
+    ok 8 - 缺少必要欄位、有未知欄位或型別錯誤時拒絕
+ok 10 - validateFirebaseConfig
+    ok 1 - 以 no-store 讀取設定檔並驗證
+    ok 2 - HTTP 錯誤、網路錯誤、JSON 錯誤都回報 FirebaseConfigError
+    ok 3 - 開發模式下讀到正式專案設定時拒絕
+ok 11 - loadFirebaseConfig
+    ok 1 - 拒絕秘密檔名
+    ok 2 - 允許一般檔案與 .env.example
+    ok 3 - 偵測私鑰與服務帳號 JSON
+    ok 4 - email 只允許 example.test
+    ok 5 - web/src 不得寫死專案 ID
+    ok 6 - .firebaserc 只能指向 demo- 專案
+    ok 7 - 目前的儲存庫通過檢查
+ok 12 - check-repo-safety
+    ok 1 - 確認後不能修改計畫中的座號、姓名、ID、operationId、批次順序
+    ok 2 - rosterSteps 的 metadata（operationId、items）不能修改
+    ok 3 - 修改計畫後，送出的命令仍是原本確認的內容
+    ok 4 - deepFreeze 也凍結已凍結父物件內的子物件
+    ok 5 - 命令與呼叫者的輸入隔離：不凍結、不共用呼叫者的物件
+    ok 6 - 序列的 getState 快照不能修改，也不影響內部狀態
+    ok 7 - 操作的 getState 快照（含收據）不能修改
+    ok 8 - 輸入邊界：batchSize 必須是 1–4 的整數；最新版本必須是 0 以上的整數
+ok 13 - REV-015 匯入計畫、命令與序列狀態必須真正不可變
+    ok 1 - subscribe callback 同步重入 send：只送出一次
+    ok 2 - subscribe callback 同步重入 query：只查詢一次
+    ok 3 - listener 丟出例外：送出照常完成，其他 listener 照常收到通知
+    ok 4 - submit 同步丟出或 Promise rejection：成為結果尚未確認，不中斷
+    ok 5 - query 同步丟出：仍是尚未確認
+    ok 6 - MISMATCH 不重試，但原操作必須保留：不能直接清除或開始新操作
+ok 14 - REV-016 operation：先取得執行鎖再通知；例外不中斷狀態
+    ok 1 - 第 2 批凍結前權限不足：run 不丟出例外，第 1 批保留完成、第 2 批尚未送出、第 3 批不執行
+    ok 2 - 第 2 批凍結前斷線：run 不丟出例外，第 1 批保留完成、第 2 批尚未送出、第 3 批不執行
+    ok 3 - 第 2 批凍結前額度不足：run 不丟出例外，第 1 批保留完成、第 2 批尚未送出、第 3 批不執行
+    ok 4 - submit／query 本身 rejection：run 不丟出例外，該步成為結果尚未確認
+ok 15 - REV-017 sequence：凍結前讀取失敗形成可用的部分完成結果
+    ok 1 - 查詢被拒（UNKNOWN_FORBIDDEN）：不自動重送，保留目前無法存取
+    ok 2 - 查詢失敗（斷線）：不自動重送，保留結果尚未確認
+    ok 3 - 伺服器確認收據不存在：以同一命令自動重送
+    ok 4 - 查到不同收據：MISMATCH，不重送
+    ok 5 - 使用者明確要求重新送出同一操作：查詢失敗時也以同一命令重送
+ok 16 - REV-018 sequence：查詢失敗不等於收據不存在
+    ok 1 - email 一律是 example.test，文件路徑不重複
+    ok 2 - 不在白名單的帳號沒有任何文件
+    ok 3 - 每個班級都在已存在的個人空間中，沒有成員或邀請文件（D-33）
+    ok 4 - 科任班有科目；課表只指向主人自己的班級
+    ok 5 - 名冊座號在班內不重複、人數正確
+    ok 6 - 只有平台管理者的白名單標記 platformAdmin（D-06）
+ok 17 - seed（虛構測資）
+    ok 1 - fromCache 或 hasPendingWrites 的快照：丟出 STALE_READ
+ok 18 - serverSnapshotData
+    ok 1 - 在籍清單來自快取或有本機待寫入：拒絕
+    ok 2 - 名冊版本來自快取：拒絕
+    ok 3 - 伺服器內容：正常回傳
+ok 19 - readRoster 只接受伺服器內容
+    ok 1 - 快取中的「不存在」：不得回報 not-found → 結果尚未確認（STALE_READ）
+    ok 2 - 伺服器確認不存在：not-found
+ok 20 - queryReceipt 只接受伺服器內容
+# tests 121
+# suites 20
+# pass 121
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 215.537167
+
+## npm run test:data
+    ok 1 - 同一 operationId、同一命令並行提交：兩邊都是已完成，只修改一次
+    ok 2 - 同一 operationId、不同 intent 並行提交：一個完成，另一個 MISMATCH（不是衝突）
+    ok 3 - 同一 operationId、不同目標並行提交：一個完成，另一個 MISMATCH
+    ok 4 - 被拒後的確認查詢失敗：不得當成收據不存在 → 結果尚未確認
+ok 1 - REV-013 第一次送出被拒後，必須先查詢原 operationId 的收據
+    ok 1 - 離線時查詢收據：不得以快取的「不存在」回報查不到 → 結果尚未確認（unavailable）
+    ok 2 - 離線時讀最新名冊：不得回傳快取的名冊（座號檢查依據）
+    ok 3 - 跨分頁修改：讀最新名冊看得到另一個分頁剛新增的學生與新版本
+    ok 4 - 權限撤銷後讀最新名冊：被拒，不回傳快取
+ok 2 - REV-014 關鍵讀取不得使用本機快取
+    ok 1 - 提交前斷線 → 查詢：伺服器確認尚未建立（not-found），不讀無權限的收據路徑
+    ok 2 - 提交後回應遺失 → 查詢：已完成
+    ok 3 - 另一個 bootstrap 操作已建立空間 → 查詢本操作：查不到；重送：衝突
+    ok 4 - 白名單撤銷後 → 查詢：伺服器確認尚未建立；重送：目前無法存取
+ok 3 - REV-019 queryReceipt 的 workspace.bootstrap（D-37 例外：先讀 principal）
+    ok 1 - 第 2 批凍結前帳號被撤銷：run 不丟出例外；第 1 批保留完成；第 2 批尚未送出；不查詢收據
+ok 4 - REV-017 名冊匯入：第 N 批凍結前讀取被拒
+    ok 1 - 10 人分 3 批（4、4、2），名冊版本每批 +1，名冊與來源一致
+    ok 2 - 第 2 批回應遺失：停在第 2 批（尚未確認），續傳時先查詢再繼續，沒有重複學生
+    ok 3 - 結果不明期間另一個分頁改了名冊：續傳查不到收據 → 以同一命令重送 → 版本衝突，停下，不覆蓋
+    ok 4 - 第 1 批完成後、第 2 批凍結前，另一個分頁占用了第 2 批的座號：第 2 批衝突（SEAT_TAKEN），不送出
+    ok 5 - 第 2 批凍結後、送出前，另一個分頁改了名冊：版本衝突，不會產生重複座號
+    ok 6 - 匯入途中帳號被撤銷：該批未獲允許，停下；已完成的批次保留
+ok 5 - REV-010 名冊分批匯入
+    ok 1 - 一格回應遺失、一格版本過期：其他格完成；續傳只處理未確認的格子；衝突的格子不自動重送
+ok 6 - REV-012 多格課表逐筆受控寫入
+    ok 1 - 13 種命令
+ok 7 - 每一種命令經資料層送出都通過 Rules
+    ok 1 - 同一個 expectedVersion：一個完成，另一個衝突、不覆蓋
+ok 8 - SPEC §5 第 8 項：兩個分頁同時修改
+    ok 1 - 同一個操作只修改一次；第二次是重送確認
+ok 9 - SPEC §5 第 9 項：連按兩次送出
+    ok 1 - 結果尚未確認 → 查詢取得同一份收據 → 只修改一次；重送也不重複
+    ok 2 - 查詢本身失敗：仍是尚未確認
+    ok 3 - 送出前就斷線（沒有寫入）：查詢查不到＝仍尚未確認；重送同一操作完成且只修改一次
+ok 10 - SPEC §5 第 10 項：提交已發生但回應遺失
+    ok 1 - 重送被拒：結果仍未確認、目前無法存取；保留原操作；查詢也是無法存取
+ok 11 - SPEC §5 第 11 項：結果不明之後帳號被撤銷
+    ok 1 - 顯示尚未確認＋額度用完，沒有寫入，不是成功
+ok 12 - SPEC §5 第 15 項：免費額度用完
+    ok 1 - 主人修改已封存的班級（版本沒變、Rules 拒絕）：未獲允許，不誤判成衝突
+    ok 2 - 寫別人的空間：未獲允許（確定未寫入）
+    ok 3 - 同一 operationId、不同輸入：送出與查詢都回 MISMATCH，第二份輸入沒有寫入
+    ok 4 - expectedVersion 過期：衝突，不覆蓋
+ok 13 - 第一次送出就被拒、MISMATCH、版本衝突
+    ok 1 - 建立後重送：已完成（重送確認），只建立一次
+    ok 2 - 已經建立過（另一個操作）：衝突
+    ok 3 - seed 帳號（空間不是 ws_{uid}）：衝突
+    ok 4 - 不在白名單：未獲允許
+ok 14 - 第一次登入（workspace.bootstrap，D-37 例外）
+# tests 36
+# suites 14
+# pass 36
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11250.442441
+
+## npm run test:rules
+    ok 1 - 允許：導師班（科目可空）、科任班（有科目）
+    ok 2 - 拒絕：選科任時沒填科目或只有空白（SPEC §5 第 4 項）
+    ok 3 - 拒絕：建在別人的空間（SPEC §5 第 4 項）
+    ok 4 - 拒絕：已存在的班級 ID、學期格式錯誤、名稱空白、角色不在清單、ID 格式錯誤
+    ok 5 - 拒絕：班級文件的 workspaceId／classId 與路徑不符、多出欄位
+ok 1 - class.create
+    ok 1 - 允許：主人讀與列出自己的班級
+    ok 2 - 拒絕：其他老師讀、列出別人的班級；collection group 查詢
+    ok 3 - 「沒有權限」與「不存在」相同：都被拒絕（SPEC §5 第 12 項）
+ok 2 - 班級讀取：只有空間主人（D-33）
+    ok 1 - 拒絕：其他老師修改或封存別人的班級
+    ok 2 - 拒絕：修改時改教學角色；修改時同時封存；科任班把科目清空
+    ok 3 - 拒絕：封存後修改、再次封存、名冊操作
+    ok 4 - 允許：封存後主人仍可讀取
+ok 3 - class.update、class.archive
+    ok 1 - workspace.bootstrap
+    ok 2 - allowlist.add（新增與重新加入）、allowlist.revoke
+    ok 3 - principal.disable
+    ok 4 - class.create、class.update、class.archive
+    ok 5 - roster.add、roster.deactivate、roster.changeSeat
+    ok 6 - schedule.update（建立與修改）
+    ok 7 - timetableSlot.set（建立、修改、移除）
+    ok 8 - timetableChange.set（換班、取消、撤回）
+ok 4 - 允許：每個 W1-A 受控寫入
+    ok 1 - 未登入讀不到任何文件
+    ok 2 - 不在白名單（stranger）讀不到任何資料、也無法建立個人空間
+    ok 3 - stranger 查自己的白名單項目只得到「不存在」（A3 判斷用，不含任何資料）
+    ok 4 - email 未驗證或不是 Google 登入時，白名單內的帳號也被拒絕
+    ok 5 - 白名單比對不分大小寫（token email 有大寫）
+ok 5 - 未登入、未開通、未驗證
+    ok 1 - 允許：白名單內第一次登入
+    ok 2 - 拒絕：已有 principal 時再建立一次
+    ok 3 - 拒絕：幫別人建立、空間不是 ws_{uid}、email 不符、狀態不是 active、少了空間
+    ok 4 - 拒絕：把別人的空間據為己有（建立已存在的空間）
+    ok 5 - 拒絕：空白顯示名稱
+ok 6 - A4 第一次登入（workspace.bootstrap）
+    ok 1 - 撤銷白名單後，該帳號下一次讀寫被拒絕
+    ok 2 - 停用帳號後，該帳號下一次讀寫被拒絕
+    ok 3 - 停用的帳號仍可讀自己的 principal（顯示「已停用」用）
+ok 7 - 白名單撤銷與帳號停用（SPEC §5 第 3 項）
+    ok 1 - 允許：列出白名單、人員；讀自己的 platformAdmins
+    ok 2 - 拒絕：平台管理者讀取其他老師的空間資料（D-39：自己的空間不在此限）
+    ok 3 - 拒絕：一般老師管理白名單、停用帳號、列出人員
+    ok 4 - 拒絕：自稱平台管理者（只有 platformAdmins 或只有白名單標記都不算）
+    ok 5 - 拒絕：停用自己或其他平台管理者；撤銷自己的白名單
+    ok 6 - 拒絕：撤銷其他平台管理者的白名單
+    ok 7 - 拒絕：網頁「重新加入」已撤銷的平台管理者（標記會恢復管理者權限；D-38 只能由本機管理程式處理）
+    ok 8 - 拒絕：網頁新增或重新加入時設定 platformAdmin、撤銷時改 platformAdmin
+    ok 9 - 拒絕：白名單 email 有大寫、格式錯誤、重複新增 active 項目
+    ok 10 - 拒絕：停用帳號時順便改 email
+    ok 11 - 拒絕：已撤銷的管理者不能再管理
+ok 8 - 平台管理者（D-04、D-06）
+    ok 1 - 非管理者讀不到別人的 platformAdmins，任何人都不能寫
+ok 9 - platformAdmins
+    ok 1 - 一批 4 人（13 份文件）可以送出
+    ok 2 - 一批 5 人被拒絕（上限 4）
+    ok 3 - 30 人分 8 批依序送出，名冊版本每批 +1
+ok 10 - 名冊匯入的批次大小（REV-001：雙向驗證後實測）
+    ok 1 - 調整座號（舊在籍 get＋getAfter、新在籍、名冊版本前後、收據、事件、稽核、修訂）可以送出
+    ok 2 - 平台管理者停用帳號（管理者白名單、principal 前後、platformAdmins、收據在管理者空間）可以送出
+ok 11 - 存取文件數最多的操作
+    ok 1 - class.create × 空間主人（sc01） → allow
+    ok 2 - class.update × 空間主人（sc01） → allow
+    ok 3 - class.archive × 空間主人（sc01） → allow
+    ok 4 - roster.add × 空間主人（sc01） → allow
+    ok 5 - roster.deactivate × 空間主人（sc01） → allow
+    ok 6 - roster.changeSeat × 空間主人（sc01） → allow
+    ok 7 - schedule.update × 空間主人（sc01） → allow
+    ok 8 - timetableSlot.set × 空間主人（sc01） → allow
+    ok 9 - timetableChange.set × 空間主人（sc01） → allow
+    ok 10 - class.create × 其他老師（a17） → deny
+    ok 11 - class.update × 其他老師（a17） → deny
+    ok 12 - class.archive × 其他老師（a17） → deny
+    ok 13 - roster.add × 其他老師（a17） → deny
+    ok 14 - roster.deactivate × 其他老師（a17） → deny
+    ok 15 - roster.changeSeat × 其他老師（a17） → deny
+    ok 16 - schedule.update × 其他老師（a17） → deny
+    ok 17 - timetableSlot.set × 其他老師（a17） → deny
+    ok 18 - timetableChange.set × 其他老師（a17） → deny
+    ok 19 - class.create × 未建班老師（nobody） → deny
+    ok 20 - class.update × 未建班老師（nobody） → deny
+    ok 21 - class.archive × 未建班老師（nobody） → deny
+    ok 22 - roster.add × 未建班老師（nobody） → deny
+    ok 23 - roster.deactivate × 未建班老師（nobody） → deny
+    ok 24 - roster.changeSeat × 未建班老師（nobody） → deny
+    ok 25 - schedule.update × 未建班老師（nobody） → deny
+    ok 26 - timetableSlot.set × 未建班老師（nobody） → deny
+    ok 27 - timetableChange.set × 未建班老師（nobody） → deny
+    ok 28 - class.create × 平台管理者（admin） → deny
+    ok 29 - class.update × 平台管理者（admin） → deny
+    ok 30 - class.archive × 平台管理者（admin） → deny
+    ok 31 - roster.add × 平台管理者（admin） → deny
+    ok 32 - roster.deactivate × 平台管理者（admin） → deny
+    ok 33 - roster.changeSeat × 平台管理者（admin） → deny
+    ok 34 - schedule.update × 平台管理者（admin） → deny
+    ok 35 - timetableSlot.set × 平台管理者（admin） → deny
+    ok 36 - timetableChange.set × 平台管理者（admin） → deny
+    ok 37 - class.create × 未開通（stranger） → deny
+    ok 38 - class.update × 未開通（stranger） → deny
+    ok 39 - class.archive × 未開通（stranger） → deny
+    ok 40 - roster.add × 未開通（stranger） → deny
+    ok 41 - roster.deactivate × 未開通（stranger） → deny
+    ok 42 - roster.changeSeat × 未開通（stranger） → deny
+    ok 43 - schedule.update × 未開通（stranger） → deny
+    ok 44 - timetableSlot.set × 未開通（stranger） → deny
+    ok 45 - timetableChange.set × 未開通（stranger） → deny
+    ok 46 - class.create × 主人：白名單已撤銷 → deny
+    ok 47 - class.update × 主人：白名單已撤銷 → deny
+    ok 48 - class.archive × 主人：白名單已撤銷 → deny
+    ok 49 - roster.add × 主人：白名單已撤銷 → deny
+    ok 50 - roster.deactivate × 主人：白名單已撤銷 → deny
+    ok 51 - roster.changeSeat × 主人：白名單已撤銷 → deny
+    ok 52 - schedule.update × 主人：白名單已撤銷 → deny
+    ok 53 - timetableSlot.set × 主人：白名單已撤銷 → deny
+    ok 54 - timetableChange.set × 主人：白名單已撤銷 → deny
+    ok 55 - class.create × 主人：帳號已停用 → deny
+    ok 56 - class.update × 主人：帳號已停用 → deny
+    ok 57 - class.archive × 主人：帳號已停用 → deny
+    ok 58 - roster.add × 主人：帳號已停用 → deny
+    ok 59 - roster.deactivate × 主人：帳號已停用 → deny
+    ok 60 - roster.changeSeat × 主人：帳號已停用 → deny
+    ok 61 - schedule.update × 主人：帳號已停用 → deny
+    ok 62 - timetableSlot.set × 主人：帳號已停用 → deny
+    ok 63 - timetableChange.set × 主人：帳號已停用 → deny
+    ok 64 - class.create × 主人：email 未驗證 → deny
+    ok 65 - class.update × 主人：email 未驗證 → deny
+    ok 66 - class.archive × 主人：email 未驗證 → deny
+    ok 67 - roster.add × 主人：email 未驗證 → deny
+    ok 68 - roster.deactivate × 主人：email 未驗證 → deny
+    ok 69 - roster.changeSeat × 主人：email 未驗證 → deny
+    ok 70 - schedule.update × 主人：email 未驗證 → deny
+    ok 71 - timetableSlot.set × 主人：email 未驗證 → deny
+    ok 72 - timetableChange.set × 主人：email 未驗證 → deny
+    ok 73 - class.create × 主人：非 Google 登入 → deny
+    ok 74 - class.update × 主人：非 Google 登入 → deny
+    ok 75 - class.archive × 主人：非 Google 登入 → deny
+    ok 76 - roster.add × 主人：非 Google 登入 → deny
+    ok 77 - roster.deactivate × 主人：非 Google 登入 → deny
+    ok 78 - roster.changeSeat × 主人：非 Google 登入 → deny
+    ok 79 - schedule.update × 主人：非 Google 登入 → deny
+    ok 80 - timetableSlot.set × 主人：非 Google 登入 → deny
+    ok 81 - timetableChange.set × 主人：非 Google 登入 → deny
+    ok 82 - class.create × 管理者：白名單已撤銷 → deny
+    ok 83 - class.update × 管理者：白名單已撤銷 → deny
+    ok 84 - class.archive × 管理者：白名單已撤銷 → deny
+    ok 85 - roster.add × 管理者：白名單已撤銷 → deny
+    ok 86 - roster.deactivate × 管理者：白名單已撤銷 → deny
+    ok 87 - roster.changeSeat × 管理者：白名單已撤銷 → deny
+    ok 88 - schedule.update × 管理者：白名單已撤銷 → deny
+    ok 89 - timetableSlot.set × 管理者：白名單已撤銷 → deny
+    ok 90 - timetableChange.set × 管理者：白名單已撤銷 → deny
+    ok 91 - class.create × 管理者：帳號已停用 → deny
+    ok 92 - class.update × 管理者：帳號已停用 → deny
+    ok 93 - class.archive × 管理者：帳號已停用 → deny
+    ok 94 - roster.add × 管理者：帳號已停用 → deny
+    ok 95 - roster.deactivate × 管理者：帳號已停用 → deny
+    ok 96 - roster.changeSeat × 管理者：帳號已停用 → deny
+    ok 97 - schedule.update × 管理者：帳號已停用 → deny
+    ok 98 - timetableSlot.set × 管理者：帳號已停用 → deny
+    ok 99 - timetableChange.set × 管理者：帳號已停用 → deny
+    ok 100 - class.create × 未登入 → deny
+    ok 101 - class.update × 未登入 → deny
+    ok 102 - class.archive × 未登入 → deny
+    ok 103 - roster.add × 未登入 → deny
+    ok 104 - roster.deactivate × 未登入 → deny
+    ok 105 - roster.changeSeat × 未登入 → deny
+    ok 106 - schedule.update × 未登入 → deny
+    ok 107 - timetableSlot.set × 未登入 → deny
+    ok 108 - timetableChange.set × 未登入 → deny
+ok 12 - 權限矩陣：空間命令（WS-SC01）
+    ok 1 - allowlist.add × 空間主人（sc01） → deny
+    ok 2 - allowlist.revoke × 空間主人（sc01） → deny
+    ok 3 - principal.disable × 空間主人（sc01） → deny
+    ok 4 - allowlist.add × 其他老師（a17） → deny
+    ok 5 - allowlist.revoke × 其他老師（a17） → deny
+    ok 6 - principal.disable × 其他老師（a17） → deny
+    ok 7 - allowlist.add × 未建班老師（nobody） → deny
+    ok 8 - allowlist.revoke × 未建班老師（nobody） → deny
+    ok 9 - principal.disable × 未建班老師（nobody） → deny
+    ok 10 - allowlist.add × 平台管理者（admin） → allow
+    ok 11 - allowlist.revoke × 平台管理者（admin） → allow
+    ok 12 - principal.disable × 平台管理者（admin） → allow
+    ok 13 - allowlist.add × 未開通（stranger） → deny
+    ok 14 - allowlist.revoke × 未開通（stranger） → deny
+    ok 15 - principal.disable × 未開通（stranger） → deny
+    ok 16 - allowlist.add × 主人：白名單已撤銷 → deny
+    ok 17 - allowlist.revoke × 主人：白名單已撤銷 → deny
+    ok 18 - principal.disable × 主人：白名單已撤銷 → deny
+    ok 19 - allowlist.add × 主人：帳號已停用 → deny
+    ok 20 - allowlist.revoke × 主人：帳號已停用 → deny
+    ok 21 - principal.disable × 主人：帳號已停用 → deny
+    ok 22 - allowlist.add × 主人：email 未驗證 → deny
+    ok 23 - allowlist.revoke × 主人：email 未驗證 → deny
+    ok 24 - principal.disable × 主人：email 未驗證 → deny
+    ok 25 - allowlist.add × 主人：非 Google 登入 → deny
+    ok 26 - allowlist.revoke × 主人：非 Google 登入 → deny
+    ok 27 - principal.disable × 主人：非 Google 登入 → deny
+    ok 28 - allowlist.add × 管理者：白名單已撤銷 → deny
+    ok 29 - allowlist.revoke × 管理者：白名單已撤銷 → deny
+    ok 30 - principal.disable × 管理者：白名單已撤銷 → deny
+    ok 31 - allowlist.add × 管理者：帳號已停用 → deny
+    ok 32 - allowlist.revoke × 管理者：帳號已停用 → deny
+    ok 33 - principal.disable × 管理者：帳號已停用 → deny
+    ok 34 - allowlist.add × 未登入 → deny
+    ok 35 - allowlist.revoke × 未登入 → deny
+    ok 36 - principal.disable × 未登入 → deny
+ok 13 - 權限矩陣：平台管理命令
+    ok 1 - 允許：主人讀自己的收據（查詢結果）
+    ok 2 - 允許：主人讀自己空間中不存在的收據，得到「不存在」
+    ok 3 - 拒絕：其他已開通老師讀別人空間中不存在的收據（不透露「不存在」）
+    ok 4 - 拒絕：未開通、未登入帳號讀任何收據
+    ok 5 - 拒絕：別人讀我的收據（其他老師、平台管理者）
+    ok 6 - 拒絕：主人空間中不屬於自己的收據（principalId 是別人）
+    ok 7 - 拒絕：白名單被撤銷或帳號被停用後讀自己先前的收據（「目前無法存取」，SPEC §5 第 11 項）
+    ok 8 - 拒絕：第一次登入、尚未建立空間時讀收據（網頁改以 principal 是否存在判斷是否已建立）
+    ok 9 - 允許：平台管理者讀自己空間中的管理操作收據
+    ok 10 - 拒絕：列出收據；讀事件、稽核、修訂
+ok 14 - 收據讀取
+    ok 1 - 交易中先讀收據與目標，再寫入，可以成功
+ok 15 - 交易流程（ARCHITECTURE §6 網頁端流程）
+    ok 1 - 對照：完整的 3 人批次可以送出
+    ok 2 - 缺少一位學生文件時拒絕
+    ok 3 - 缺少一筆在籍文件時拒絕
+    ok 4 - 缺少一部分名冊（學生與在籍都少一組）時拒絕
+    ok 5 - 完全沒有學生與在籍文件時拒絕
+    ok 6 - 同一批中學生 ID 重複時拒絕
+    ok 7 - 同一批中在籍 ID 重複時拒絕
+    ok 8 - 同一批中座號重複時拒絕
+    ok 9 - 學生 ID 已存在、且姓名與 items 相同（不是這次建立）時拒絕
+    ok 10 - 同一批中學生 ID 重複、且姓名相同時拒絕
+    ok 11 - 學生 ID 已存在（不是這次建立）時拒絕
+ok 16 - REV-001 名冊收據必須反向驗證所有學生與在籍都在同一批寫入建立
+    ok 1 - workspace.bootstrap：displayName
+    ok 2 - allowlist.add：note
+    ok 3 - roster.add：學生姓名
+    ok 4 - schedule.update：periodsByWeekday、reviewTime
+    ok 5 - timetableSlot.set：classId、subject、status
+    ok 6 - timetableChange.set：action、classId、subject、note、status
+    ok 7 - 同一 operationId、相同版本、不同業務輸入：兩份收據的 intent 不同（M2 才能判定 OPERATION_REUSE_MISMATCH），第二份被拒
+ok 17 - REV-002 收據 intent 必須涵蓋完整業務輸入，且與實際提交一致
+    ok 1 - 同一節次只能有一筆調課：再設定是更新同一份文件，不會多一筆
+    ok 2 - 課表格子缺少科目時拒絕
+    ok 3 - 課表格子放別人的班時拒絕
+ok 18 - REV-003 課表格子與調課的結構（負責人決定：每格／每筆一份文件）
+    ok 1 - 封存與新增學生放在同一批時拒絕
+    ok 2 - 封存與停用學生放在同一批時拒絕
+ok 19 - REV-004 同一批寫入中封存班級＋修改名冊
+    ok 1 - 同一操作另建 revisions/02（非標準 ID）時拒絕
+    ok 2 - 只建 revisions/02、沒有標準的 revisions/2 時拒絕
+    ok 3 - changedFields 有重複欄位時拒絕
+ok 20 - REV-005 修訂文件唯一性與欄位清單
+    ok 1 - 平台管理者可以在自己的空間建班（自己的班級資料）
+    ok 2 - 平台管理者仍讀不到、寫不到別人的空間（D-06）
+ok 21 - REV-006 平台管理者的教師能力（負責人決定：能力疊加；D-39）
+    ok 1 - 允許：擁有者讀學生、在籍、名冊版本
+    ok 2 - 拒絕：平台管理者、其他老師讀名冊
+ok 22 - 名冊讀取
+    ok 1 - 拒絕：其他老師修改名冊
+    ok 2 - 拒絕：在籍的座號與收據不符、學生不在收據中
+    ok 3 - 拒絕：在籍放到其他班（包括別人的班）
+    ok 4 - 拒絕：座號 0 或非整數、姓名空白、學生 ID 格式錯誤
+    ok 5 - 拒絕：在籍指向這次沒有建立的學生（REV-001 修正後；先前為已知限制）
+    ok 6 - 拒絕：收據的名單筆數與項目不符、來源不在清單
+    ok 7 - 拒絕：用過期的名冊版本送出（另一個分頁已匯入）
+    ok 8 - 拒絕：直接新增、修改、停用學生（不經樣板）
+ok 23 - roster.add（匯入、貼上、新增學生）
+    ok 1 - 拒絕：其他老師停用學生、調整座號
+    ok 2 - 拒絕：停用其他班的在籍；停用已停用的在籍；停用時改座號
+    ok 3 - 拒絕：調整座號時換成別的學生、新在籍座號與收據不符、沒有結束舊在籍
+    ok 4 - 名冊修訂記錄名冊版本的前後
+ok 24 - roster.deactivate、roster.changeSeat
+    ok 1 - 允許：主人讀節次設定、課表、調課
+    ok 2 - 拒絕：其他老師、平台管理者讀；列出 settings
+ok 25 - 讀取：只有空間主人
+    ok 1 - 拒絕：寫入別人的空間
+    ok 2 - 拒絕：節數超出範圍、上午最後一節大於節數、星期鍵不合法、多欄位
+    ok 3 - 拒絕：批改時間格式錯誤
+    ok 4 - 拒絕：文件 ID 不是 schedule；直接寫入
+    ok 5 - 拒絕：過期版本（另一個分頁已修改）
+ok 26 - schedule.update
+    ok 1 - 允許：新增、改班級與科目、移除、再填回
+    ok 2 - 允許：7 天 × 10 節的最後一格、seed 課表的修改
+    ok 3 - 拒絕：寫入別人的空間；放別人的班；放不存在或已封存的班
+    ok 4 - 拒絕：格子鍵不合法（星期 8、節次 11、節次 0、格式錯誤）
+    ok 5 - 拒絕：缺科目、科目空白或過長、classId 格式錯誤、移除時仍有班級
+    ok 6 - 拒絕：學期格式錯誤；文件 termId／slotKey 與路徑不符；多欄位
+    ok 7 - 拒絕：過期版本；刪除
+    ok 8 - 修訂記錄前後的格子
+ok 27 - timetableSlot.set（每格一份文件）
+    ok 1 - 允許：換班、取消、加課、撤回、再設定；同一天 10 節都有調課
+    ok 2 - 同一節次只有一份文件（REV-003）：再設定是更新同一份，不會多一筆
+    ok 3 - 拒絕：寫入別人的空間；別人的班；已封存的班
+    ok 4 - 拒絕：節次 0／11／非整數、動作不在清單、取消卻有班級、加課沒有班級、撤回卻有內容、備註過長
+    ok 5 - 拒絕：文件 period 與路徑不符、period 是字串
+    ok 6 - 允許：各月最後一天與 2 月 29 日（閏年由網頁端檢查）
+    ok 7 - 拒絕：日期格式錯誤、不存在的日期、文件 date 與路徑不符
+    ok 8 - 拒絕：刪除調課
+ok 28 - timetableChange.set（每節一份文件）
+    ok 1 - 對照：完整的操作可以送出
+    ok 2 - 缺少收據時拒絕
+    ok 3 - 缺少事件時拒絕
+    ok 4 - 缺少稽核時拒絕
+    ok 5 - 缺少修訂時拒絕
+    ok 6 - 缺少目標文件時拒絕
+    ok 7 - 第一次登入時缺少個人空間時拒絕
+    ok 8 - 調整座號時缺少新在籍時拒絕
+ok 29 - 樣板：少一份文件
+    ok 1 - 版本跳號（+2）時拒絕
+    ok 2 - 收據 currentVersion 與目標不符時拒絕
+    ok 3 - 收據 expectedVersion 不是目前版本（過期內容）時拒絕
+    ok 4 - 修訂編號與新版本不符時拒絕
+ok 30 - 樣板：版本
+    ok 1 - before 與寫入前不符時拒絕
+    ok 2 - after 與寫入後不符時拒絕
+    ok 3 - changedFields 漏列時拒絕
+ok 31 - 樣板：修訂內容
+    ok 1 - 修改班級時改到 createdAt 時拒絕
+    ok 2 - 目標多一個未定義欄位時拒絕
+    ok 3 - 收據多一個未定義欄位時拒絕
+    ok 4 - 收據命令（class.archive）與實際修改（改名）不符時拒絕
+    ok 5 - 收據 intent 與實際修改不符時拒絕
+    ok 6 - 事件或稽核內容與收據不符時拒絕
+    ok 7 - operationId 不是 UUID v4 時拒絕
+    ok 8 - 收據放在其他空間時拒絕
+ok 32 - 樣板：白名單外欄位與命令不符
+    ok 1 - 收據 principalId 是別人時拒絕
+    ok 2 - updatedBy 是別人時拒絕
+    ok 3 - 稽核 principalId 是別人時拒絕
+    ok 4 - 別人送出擁有者組好的操作時拒絕
+ok 33 - 樣板：偽造身分
+    ok 1 - 同一個 operationId 不能提交第二次（收據只能建立一次）
+    ok 2 - 只改目標並指向先前的收據（重放）時拒絕
+    ok 3 - 收據、事件、稽核、修訂建立後不能修改
+ok 34 - 樣板：重送與重放
+    ok 1 - 擁有者不能刪除任何文件
+    ok 2 - 平台管理者不能刪除白名單、人員
+ok 35 - 樣板：刪除一律拒絕
+    ok 1 - 擁有者直接改班級名稱
+    ok 2 - 直接建立收據、事件、稽核
+ok 36 - 樣板：直接寫入（不經樣板）一律拒絕
+    ok 1 - 其他老師送出別人空間的每一種操作都被拒絕
+    ok 2 - 把收據、事件、稽核放在自己的空間，目標卻是別人的班級
+    ok 3 - 直接寫入別人空間的文件
+    ok 4 - 自稱平台管理者：自己建立 platformAdmins、把自己的白名單標成平台管理者
+ok 37 - 寫入他人空間、自稱平台管理者
+# tests 308
+# suites 37
+# pass 308
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 41790.005845

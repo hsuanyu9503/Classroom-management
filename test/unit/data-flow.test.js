@@ -31,6 +31,8 @@ describe('createOperation（SPEC §4.3）', () => {
     const p1 = op.send();
     const p2 = op.send();
     assert.equal(p1, p2);
+    // submit 在取得執行鎖之後才呼叫（REV-016），等它被呼叫
+    while (!resolve) await new Promise((r) => setTimeout(r, 1));
     resolve({ status: SubmitStatus.COMPLETED, receipt: { currentVersion: 2 } });
     await p1;
     await op.send();
@@ -57,7 +59,10 @@ describe('createOperation（SPEC §4.3）', () => {
     await op.query();
     assert.equal(op.getState().status, SubmitStatus.UNKNOWN);
     await op.send();
-    assert.equal(submit.calls[1].c, cmd);
+    // 操作保存的是隔離的副本（REV-015）：內容與 operationId 相同
+    assert.deepEqual(submit.calls[1].c, cmd);
+    assert.equal(submit.calls[1].c.operationId, cmd.operationId);
+    assert.equal(submit.calls[1].c, submit.calls[0].c);
     assert.equal(submit.calls[1].opts.afterUnknown, true);
     assert.equal(op.getState().status, SubmitStatus.COMPLETED);
   });
@@ -70,8 +75,10 @@ describe('createOperation（SPEC §4.3）', () => {
     assert.equal(op.getState().status, SubmitStatus.UNKNOWN_FORBIDDEN);
     await op.query();
     assert.equal(op.getState().status, SubmitStatus.UNKNOWN_FORBIDDEN);
-    assert.equal(op.command, cmd);
+    assert.deepEqual(op.command, cmd);
+    assert.equal(op.command.operationId, cmd.operationId);
     assert.equal(op.isResolved(), false);
+    assert.equal(op.needsAttention(), true);
   });
 
   it('衝突、未獲允許、MISMATCH 之後不再送出', async () => {
@@ -146,7 +153,8 @@ describe('createSequence（REV-010、REV-012）', () => {
     let freezes = 0;
     const freeze = async (step) => { freezes += 1; return step.key === 's1' ? { status: SubmitStatus.CONFLICT, code: 'SEAT_TAKEN' } : { command: { id: step.key } }; };
     const submit = scripted([{ status: SubmitStatus.UNKNOWN }, { status: SubmitStatus.COMPLETED }]);
-    const seq = createSequence([{ key: 's0' }, { key: 's1' }], { freeze, submit, query: scripted([{ status: SubmitStatus.UNKNOWN }]), stopOnFailure: true });
+    // 第 1 步結果不明 → 伺服器確認收據不存在（not-found）→ 以同一命令重送（REV-018：查詢失敗則不自動重送）
+    const seq = createSequence([{ key: 's0' }, { key: 's1' }], { freeze, submit, query: scripted([{ status: SubmitStatus.UNKNOWN, code: 'not-found' }]), stopOnFailure: true });
     await seq.run();
     const r = await seq.run();
     assert.equal(freezes, 2);
