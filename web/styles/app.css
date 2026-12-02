@@ -165,3 +165,36 @@ a { color: var(--color-primary); text-underline-offset: 0.2em; }
   .class-switch { width: 100%; }
   .class-switch select { flex: 1; max-width: none; }
 }
+
+/* M4 頁面 */
+.page-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: -0.25rem 0 1rem; }
+.nav-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.75rem; border-radius: var(--radius); color: var(--color-primary); font-weight: 600; }
+.nav-link[aria-current="page"] { background: var(--color-surface-2); text-decoration: none; outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.section-title { margin: 1.5rem 0 0.5rem; font-size: 1.125rem; }
+.form { display: grid; gap: 0.75rem; max-width: 40rem; }
+.field { display: grid; gap: 0.25rem; border: 0; margin: 0; padding: 0; }
+.field > label, .field > legend { font-weight: 600; }
+.field .hint { margin: 0; }
+.input {
+  min-height: 44px; width: 100%; max-width: 24rem; padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-muted); border-radius: var(--radius); font: inherit; background: var(--color-surface); color: var(--color-text);
+}
+.radio { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; margin-right: 1rem; }
+.radio input { width: 1.25rem; height: 1.25rem; }
+.form-error { margin: 0; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.grid { border-collapse: collapse; min-width: 100%; }
+.grid caption { text-align: left; color: var(--color-muted); padding: 0.25rem 0; }
+.grid th, .grid td { border: 1px solid var(--color-line); padding: 0.25rem; vertical-align: top; text-align: left; }
+.grid td .input { min-width: 6rem; margin-bottom: 0.25rem; }
+.grid .cell-off { background: var(--color-surface-2); }
+.tag-warn { border-color: var(--color-status-conflict); color: var(--color-status-conflict); }
+.lesson-list { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.5rem; }
+.lesson-list li, .lesson { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.25rem 0.75rem; border: 1px solid var(--color-line); border-radius: var(--radius); }
+.lesson a { min-height: 44px; display: inline-flex; align-items: center; }
+.lesson-off { text-decoration: line-through; color: var(--color-muted); }
+.step-list { margin: 0.5rem 0; padding-left: 1.5rem; }
+.step-unknown { font-weight: 600; }
+.check-list { list-style: none; padding: 0; margin: 0.5rem 0; }
+.holiday-import { margin-top: 1rem; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }

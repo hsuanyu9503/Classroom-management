@@ -18,6 +18,8 @@ const paths = [
   W, 'workspaces/ws_new', `${W}/operationReceipts/${randomUUID()}`, `${W}/events/${randomUUID()}`, `${W}/auditLog/${randomUUID()}`,
   `${W}/settings/schedule`, `${W}/settings/schedule/revisions/2`, `${W}/timetables/115-1/slots/1-1`, `${W}/timetables/115-1/slots/7-10`,
   `${W}/timetables/115-1/slots/1-1/revisions/2`, `${W}/timetableChanges/2026-12-01/periods/1`, `${W}/timetableChanges/2026-12-01/periods/1/revisions/1`,
+  // D-42（M4）
+  `${W}/settings/terms`, `${W}/settings/terms/revisions/1`, `${W}/calendarDays/2027-02-28`, `${W}/calendarDays/2027-02-28/revisions/1`, `${W}/calendar/2027`,
   `${W}/students/STU-SC01-01`, `${W}/students/NEW`, `${W}/enrollments/ENR-SC01-01`, `${W}/enrollments/NEW`,
   C, `${W}/classes/NEW`, `${C}/revisions/2`, `${C}/meta/roster`, `${C}/meta/roster/revisions/2`,
 ];
@@ -28,7 +30,8 @@ const payloads = {
   revoked: () => ({ status: 'revoked', version: 2, lastOperationId: op }),
 };
 const cmds = ['workspace.bootstrap', 'allowlist.add', 'allowlist.revoke', 'principal.disable', 'class.create', 'class.update', 'class.archive',
-  'roster.add', 'roster.deactivate', 'roster.changeSeat', 'schedule.update', 'timetableSlot.set', 'timetableChange.set'];
+  'roster.add', 'roster.deactivate', 'roster.changeSeat', 'schedule.update', 'timetableSlot.set', 'timetableChange.set',
+  'term.set', 'calendarDay.set'];
 const cases = [];
 for (const who of ['stranger', 'a17', 'sc01', 'admin']) {
   for (const p of paths) for (const [pn, f] of Object.entries(payloads)) cases.push([who, p, pn, f()]);

@@ -74,9 +74,18 @@ export async function checkAccess(db, user, { hooks } = {}) {
   const principal = await guarded('principal', hooks, () => serverDoc(db, principalPath(user.uid)));
   if (!principal) return { kind: AccessKind.NEEDS_BOOTSTRAP };
   if (principal.status !== 'active') return { kind: AccessKind.DISABLED };
+  // 平台管理者（D-38）：platformAdmins/{自己的 uid} 存在，且自己的白名單項目標記 platformAdmin（Rules 允許本人讀取兩者）。
+  // 只用來決定是否顯示「使用者名單」；權限仍由 Rules 決定（SPEC §3 第 4 點）
+  let isAdmin = false;
+  if (entry.platformAdmin === true) {
+    const admin = await guarded('platformAdmin', hooks, () => getDocFromServer(doc(db, `platformAdmins/${user.uid}`)));
+    if (admin.metadata?.fromCache || admin.metadata?.hasPendingWrites) throw new ReadError({ code: DataErrorCode.STALE_READ });
+    isAdmin = admin.exists();
+  }
   return {
     kind: AccessKind.READY,
     workspaceId: principal.homeWorkspaceId,
+    isAdmin,
     principal: { displayName: principal.displayName, email: principal.email, homeWorkspaceId: principal.homeWorkspaceId },
   };
 }

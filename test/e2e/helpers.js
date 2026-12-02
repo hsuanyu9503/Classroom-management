@@ -19,6 +19,7 @@ export const SEED = {
   sc01: { sub: 'google-seed-teacher-sc01', email: 'teacher.sc01@example.test', name: 'SC01 導師（虛構）', uid: 'seed-teacher-sc01', workspaceId: 'WS-SC01', className: 'SC01 606', classId: 'CLASS-606-SC01' },
   a17: { sub: 'google-seed-teacher-a17', email: 'teacher.a17@example.test', name: 'A17 導師（虛構）', uid: 'seed-teacher-a17', workspaceId: 'WS-A17', className: 'A17 606', classId: 'CLASS-606-A17' },
   multi: { sub: 'google-seed-teacher-multi', email: 'teacher.multi@example.test', name: '多班老師（虛構）', uid: 'seed-teacher-multi', workspaceId: 'ws_seed-teacher-multi' },
+  admin: { sub: 'google-seed-admin', email: 'admin@example.test', name: '平台管理者（虛構）', uid: 'seed-admin', workspaceId: 'ws_seed-admin' },
   nobody: { sub: 'google-seed-nobody', email: 'nobody@example.test', name: '沒有班級（虛構）', uid: 'seed-nobody' },
   stranger: { sub: 'google-seed-stranger', email: 'stranger@example.test', name: '不在白名單（虛構）' },
 };

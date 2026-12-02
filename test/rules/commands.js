@@ -279,3 +279,40 @@ export async function timetableChangeSet(env, owner, {
     intent: { date, period, action, classId, subject, note, status },
   });
 }
+
+/** 學期起訖（D-42）：settings/terms 的一個 termId；status 'removed' 時其他欄位為 null */
+export async function termSet(env, owner, { w, termId, startDate = null, endDateExclusive = null, label = null, status = 'active', opId }) {
+  const path = `workspaces/${w}/settings/terms`;
+  const before = await readRaw(env, path);
+  const entry = { startDate, endDateExclusive, label, status };
+  return controlledWrite({
+    opId,
+    actorUid: owner.uid,
+    w,
+    commandType: 'term.set',
+    targetType: 'terms',
+    targetId: 'settings/terms',
+    targetPath: path,
+    before,
+    after: { ...(before ?? {}), terms: { ...(before?.terms ?? {}), [termId]: entry } },
+    intent: { termId, ...entry },
+  });
+}
+
+/** 上課日曆的例外日（D-42）；status 'removed' 時 type、makeupWeekday、label 為 null */
+export async function calendarDaySet(env, owner, { w, date, type = 'holiday', makeupWeekday = null, label = '假日（虛構）', status = 'active', opId }) {
+  const path = `workspaces/${w}/calendarDays/${date}`;
+  const before = await readRaw(env, path);
+  return controlledWrite({
+    opId,
+    actorUid: owner.uid,
+    w,
+    commandType: 'calendarDay.set',
+    targetType: 'calendarDay',
+    targetId: `calendarDays/${date}`,
+    targetPath: path,
+    before,
+    after: { ...(before ?? {}), date, type, makeupWeekday, label, status },
+    intent: { date, type, makeupWeekday, label, status },
+  });
+}
