@@ -244,8 +244,11 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 項目 | 命令 | 結果 |
 |---|---|---|
 | 反例（修正前） | 單元 `test/unit/review-pr12-r1.test.js`；E2E `review-pr12-r1.spec.js`、`review-pr12-r1b.spec.js`、`review-pr12-r1c.spec.js` | 單元 8 項在修正前失敗；E2E：r1 7/7、r1b 3/6（另 3 項是 REV-041 的生命週期覆蓋，修正前已通過）、r1c 3/3 在修正前失敗（見 `docs/reviews/PR12-review-1.md`） |
-| 單元測試 | `npm run test:unit` | 見 §7 最新一次完整執行（交付證據包） |
-| E2E | `npm run test:e2e` | 見交付證據包 |
+| 單元測試 | `npm run test:unit` | 已通過 273/273（新增 `review-pr12-r1.test.js` 20 項、`calendar.test.js` 0 節 3 項） |
+| Rules、資料層 | `npm run test:rules`、`test:data` | 已通過 362/362、53/53（Rules 未修改） |
+| E2E | `npm run test:e2e` | 已通過 104/104（新增 r1 10 項、r1b 6 項、r1c 3 項） |
+| lint、建置、安全檢查 | `lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
+| 四種尺寸截圖 | `docs/screenshots/m4/` | 40 張（新增國定假日未核對、差異預覽、序列無法存取時的重新登入）；無水平溢出 |
 | 115 學年度國定假日清單 | — | **未核對**（開發環境連不到人事行政總處與全國法規資料庫）；核對前不提供批次匯入 |
 
 ### M4（`claude/m4-classes`，2026-12-01，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
