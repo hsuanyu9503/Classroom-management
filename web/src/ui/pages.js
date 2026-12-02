@@ -121,6 +121,20 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     return h('select', { name, className: 'input', ...attrs },
       ...options.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value ?? '') }, t)));
   }
+  /**
+   * 科目的預設值（SPEC §4.1 S1；REV-042）：選班級時帶入該班科目。自動帶入的值在換班時跟著換；
+   * 老師手動輸入過就不再覆蓋（清空後再選班級會重新帶入）。
+   */
+  function trackManual(input) {
+    input.addEventListener('input', () => { input.dataset.auto = input.value ? 'manual' : ''; });
+    return input;
+  }
+  function autoSubject(input, cls) {
+    if (!input || input.dataset.auto === 'manual') return;
+    if (input.value && input.dataset.auto !== 'auto') return; // 原本就有的內容（伺服器上的科目）不覆蓋
+    input.value = cls?.subject ?? '';
+    input.dataset.auto = input.value ? 'auto' : '';
+  }
   const formError = (msg) => h('p', { className: 'notice notice-denied form-error', role: 'alert', 'data-testid': 'form-error' }, msg);
 
   // ───────────── 送出：來源工作階段與統一的限制（REV-033、REV-040） ─────────────
@@ -418,13 +432,9 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
           const cls = has ? byId[cur.classId] : null;
           const sel = select(`class:${key}`, [['', '（空）'], ...active.map((c) => [c.classId, c.name]), ...(has && cls?.status === 'archived' ? [[cur.classId, `${cls.name}（已封存）`]] : [])], has ? cur.classId : '', {
             'aria-label': `星期${WEEKDAY[d]}第 ${p} 節的班級`, dataset: { slot: key },
-            onChange: (e) => {
-              const subj = form.querySelector(`input[data-subject="${key}"]`);
-              const c2 = byId[e.target.value];
-              if (subj && !subj.value && c2) subj.value = c2.subject ?? '';
-            },
+            onChange: (e) => autoSubject(form.querySelector(`input[data-subject="${key}"]`), byId[e.target.value]),
           });
-          const subj = textInput(`subject:${key}`, has ? cur.subject : '', { maxlength: 30, 'aria-label': `星期${WEEKDAY[d]}第 ${p} 節的科目`, dataset: { subject: key }, placeholder: '科目' });
+          const subj = trackManual(textInput(`subject:${key}`, has ? cur.subject : '', { maxlength: 30, 'aria-label': `星期${WEEKDAY[d]}第 ${p} 節的科目`, dataset: { subject: key }, placeholder: '科目' }));
           return h('td', { className: over && !has ? 'cell-off' : '' },
             sel, subj,
             has && cls?.status === 'archived' ? h('span', { className: 'tag' }, '已封存') : null,
@@ -480,11 +490,11 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const period = select('period', Array.from({ length: Math.max(count, 7) }, (_, i) => [i + 1, `第 ${i + 1} 節`]), 1);
     const action = select('action', Object.entries(ACTION), 'replace');
     const classSel = select('classId', [['', '（選擇班級）'], ...active.map((c) => [c.classId, c.name])], '');
-    const subject = textInput('subject', '', { maxlength: 30 });
+    const subject = trackManual(textInput('subject', '', { maxlength: 30 }));
     const note = textInput('note', '', { maxlength: 100 });
     form.append(field('節次', period), field('調課方式', action), field('班級', classSel, '「取消這一節」不用選'), field('科目', subject), field('備註', note, '最多 100 字'),
       h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '送出調課')));
-    classSel.addEventListener('change', () => { const c = classes.find((x) => x.classId === classSel.value); if (c && !subject.value) subject.value = c.subject ?? ''; });
+    classSel.addEventListener('change', () => autoSubject(subject, classes.find((x) => x.classId === classSel.value)));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const o = begin(form);
