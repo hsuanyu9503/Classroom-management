@@ -101,7 +101,7 @@ workspaces/{wid}/auditLog/{operationId}                       成功操作的稽
 - **`principals/{uid}`**：`status`（`active`／`disabled`）、`displayName`、`email`、`homeWorkspaceId`、`createdAt`。
 - **`workspaces/{wid}`**：`ownerUid`、`type`（`personal`）、`createdAt`。
 - **`classes/{cid}`**：`workspaceId`、`classId`（與路徑一致）、`name`、`termId`（例如 `115-1`）、`teachingRole`（`homeroom_teacher`／`subject_teacher`，建立後不能改）、`subject`（科任班必填）、`status`（`active`／`archived`）、`createdAt`、`version`。
-- **`students/{studentId}`**（M1）：`studentId`、`workspaceId`、`displayName`、`status`、`createdAt`、`createdBy`。W1-A 不提供改名。
+- **`students/{studentId}`**（M1）：`studentId`、`workspaceId`、`displayName`、`studentNumber`（M5，D-44、D-62：選填，null 或 1–20 字英數字，以文字保存）、`status`、`createdAt`、`createdBy`。W1-A 不提供改名。
 - **`enrollments/{enrollmentId}`**（M1）：`enrollmentId`、`workspaceId`、`classId`、`studentId`、`seatNo`（1–999 整數）、`status`（`active`／`inactive`＝停用／`ended`＝調整座號後結束）、`validFrom`、`validToExclusive`、`createdBy`。
 - **`classes/{cid}/meta/roster`**（M1）：名冊版本，`workspaceId`、`classId`、`version`。所有名冊操作都以它為目標，同一班的名冊修改因此排成一列（兩個分頁同時匯入時，後送出的版本衝突）。
 - **共同欄位**（M1）：受控寫入的目標文件都有 `version`、`lastOperationId`、`updatedAt`、`updatedBy`；附帶文件（建立個人空間時的 `workspaces/{wid}`、匯入時的學生與在籍）也帶 `lastOperationId`（及 `updatedAt`、`updatedBy`）。
@@ -250,7 +250,7 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 | `principal.disable` | `targetUid` | 目標路徑 |
 | `class.create` | `name`、`termId`、`subject`、`teachingRole` | 班級四個欄位 |
 | `class.update`／`class.archive` | `name`、`termId`、`subject`／（無） | 班級三個欄位／狀態 |
-| `roster.add` | `source`、`items[]`（`studentId`、`enrollmentId`、`seatNo`、`displayName`）、`studentIds`、`enrollmentIds`、`seatNos` | 每筆學生與在籍（雙向）、三份清單逐筆對應且不重複 |
+| `roster.add` | `source`、`items[]`（`studentId`、`enrollmentId`、`seatNo`、`displayName`、`studentNumber`）、`studentIds`、`enrollmentIds`、`seatNos` | 每筆學生與在籍（雙向；在籍端以 `{enrollmentId, studentId, seatNo, displayName, studentNumber}` 精確比對 items）、三份清單逐筆對應且不重複 |
 | `roster.deactivate` | `enrollmentId` | 在籍狀態 |
 | `roster.changeSeat` | `oldEnrollmentId`、`newEnrollmentId`、`studentId`、`newSeatNo` | 舊、新在籍 |
 | `schedule.update` | `periodsByWeekday`、`reviewTime` | 兩個欄位 |
@@ -381,6 +381,23 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **重新整理的提示標記**（D-50、REV-037）：`history.state` 只有一個布林值，每次畫面更新都依目前的歷史項目同步（換頁、上一頁、下一頁）。
 - **0 節**（D-54、REV-038）：平日 0 節仍是上課日；畫面稱「0 節」；週末有既有格子時課表仍顯示該欄並標示超過。
 - **平台管理者**（D-38）：`checkAccess` 在白名單項目 `platformAdmin == true` 且 `platformAdmins/{uid}` 存在時回 `isAdmin`，只用來顯示「使用者名單」；權限由 Rules 決定，一般老師直接開網址＝無法存取，管理者讀寫其他老師的空間一律被拒。
+
+### 6.5 名冊與匯入（M5，`web/src/data/roster*.js`、`web/src/ui/roster-pages.js`）
+
+| 模組 | 內容 | 依賴 Firebase |
+|---|---|---|
+| `data/roster-parse.js` | 貼上、CSV（UTF-8 fatal 優先、失敗改 Big5，D-59）、欄位對應（標題或位置）、全形轉半形、學號以文字處理、上限 2 MB／200 人（D-60）、學號長度不一致提醒（D-62） | 否 |
+| `data/roster-excel.js` | `.xlsx` 的第一個工作表 → 文字二維陣列（`parseNumber` 保留原始文字，D-62）；讀取函式由呼叫者注入 | 否 |
+| `data/roster.js` | `planRosterImport`（D-44：有學號比空間內的學號；沒有學號時座號或姓名相同者逐筆由老師選「同一人／不同人」；同一人不重建、座號不同只列出，D-61）、`rosterBatchFreezer`（每批送出前檢查座號與學號擁有者） | 否 |
+| `data/workspace.js` | `readRosterFull`（名冊版本＋本班全部在籍＋學生）、`findStudentsByNumber`、`readRosterForBatch`（先讀版本、再讀在籍與學號擁有者） | 是 |
+| `ui/roster-pages.js` | R1 名冊（新增、停用、調整座號）、R2 匯入（來源 → 欄位對應 → 預覽與確認） | 否 |
+
+- **套件**（D-58）：`read-excel-file` 9.3.17（MIT），以動態 import 另外打包，只有匯入 Excel 時才載入；不使用 SheetJS `xlsx`。檔案只在瀏覽器記憶體中解析，不上傳、不寫入任何儲存空間。
+- **送出**：新增與匯入都是「每一步送出前才凍結」的序列（REV-010）：確認時一次凍結批次切分、每批 `operationId`、學生與在籍 ID；每批送出前以伺服器讀取最新名冊版本（作為 `expectedVersion`）、本班座號與這批學號的擁有者；座號被占用或學號已屬於其他學生＝這批衝突、不送出（REV-020、D-62）。`session.startSequence` 對這類序列核對宣告的範圍（`scope`），並在每一步凍結後再核對命令屬於來源（REV-033）。調整座號：送出前以伺服器讀取最新名冊檢查座號，並以讀到的版本送出。停用：以名冊版本送出。
+- **學號唯一**（D-62）：Rules 無法跨文件比對；以預覽時與每批送出前的伺服器讀取檢查。同學號＝同一位學生，不重複建立；已在其他班或已停用＝列出、不新增（恢復在籍屬 W1-B，D-64）。
+- **重新讀取的目標**（前置文件 §12）：名冊命令的目標是該班的**完整名冊**讀取（`roster:{w}:{c}`）；一個匯入序列的所有批次都在同一班＝一個目標；只讀到單一學生、單一在籍、其他班或其他空間都不算（`ui/reread-targets.js`）。
+- **學號的顯示**（D-63）：只在名冊與匯入畫面。
+- **讀寫成本**（前置文件 §13）：Emulator 實測空班匯入 30 人（8 批）：寫入 100 份；用戶端讀取 209 次（預覽 3、每批送出前檢查 129、交易內讀取 16、完成後重新讀取 61）；另 Rules 的文件存取上限 132 次（每批 9＋每人 2）。
 
 ## 7. 技術選擇
 
