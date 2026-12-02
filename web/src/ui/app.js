@@ -321,9 +321,12 @@ export function mountApp({ session, win = window, afterReload = false, today = (
       let card = cards.get(e.id);
       if (!card || card.entry !== e) {
         card?.destroy();
-        card = e.seq ? createSequenceCard(e, { offline: () => ui.offline, onAction: onResultAction, reread: () => pages.rereadState() }) : createResultCard(e, {
+        card = e.seq ? createSequenceCard(e, {
+          offline: () => ui.offline, onAction: onResultAction,
+          reread: () => pages.rereadState(e.id), rereadHref: () => pages.rereadHref(e.id),
+        }) : createResultCard(e, {
           offline: () => ui.offline,
-          reread: () => (e.kind === 'bootstrap' ? bootstrapReread() : pages.rereadState()),
+          reread: () => (e.kind === 'bootstrap' ? bootstrapReread() : pages.rereadState(e.id)),
           onAction: onResultAction,
         });
         card.entry = e;
@@ -509,6 +512,8 @@ export function mountApp({ session, win = window, afterReload = false, today = (
     }
     // 結果元件一律依最新狀態更新（例如離線時停用送出；畫面重建時沿用的元件也要更新）
     for (const card of cards.values()) card.render();
+    // 新送出入口的停用狀態即時更新（送出中、準備中、登出中；REV-040-R2）
+    if (st.phase === Phase.READY) pages.syncSubmit(main);
   }
 
   // ───────────── 事件 ─────────────

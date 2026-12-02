@@ -55,7 +55,11 @@ test.describe('REV-036／REV-041：序列的結果尚未確認、目前無法存
     expect(after.query).toBeGreaterThan(before.query);
     expect((await slot(w, '1-2')).version).toBe(1); // 只有一次修改
     expect((await receipt(w, opId)).status).toBe('committed');
-    await expect(back.getByTestId('seq-reread')).toContainText('已重新讀取最新內容'); // 寫入結果與重新讀取分開
+    // 寫入結果與重新讀取分開；重新登入後在首頁＝不是原操作的頁面（REV-036-R2-C），回到原頁面才重新讀取
+    await expect(back.getByTestId('seq-reread')).toContainText('不是這個操作修改的頁面');
+    await back.getByRole('link', { name: '回到原頁面' }).click();
+    await settled(page);
+    await expect(card(page).getByTestId('seq-reread')).toContainText('已重新讀取最新內容');
   });
 
   test('多格序列回應遺失 → 被動登出（其他分頁登出）→ 同帳號登入 → 查詢原收據；沒有重送', async ({ context, page }) => {

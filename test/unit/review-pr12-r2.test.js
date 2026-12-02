@@ -116,3 +116,52 @@ describe('REV-036-R2-B：實際 I/O（不重送 MISMATCH、ERROR、衝突、已�
     assert.deepEqual(entry.op.getState().snapshot.steps.map((x) => x.status), ['mismatch', 'completed', 'error', 'conflict', 'completed']);
   });
 });
+
+describe('REV-036-R2-B：負責人指定的組合（動作矩陣）', () => {
+  it('UNKNOWN_FORBIDDEN＋UNKNOWN：重新登入前只有「重新登入」；恢復後查詢並續傳、重新登入（不提供重送）', () => {
+    assert.deepEqual(actions(['unknown_forbidden', 'unknown']), ['reauth']);
+    assert.deepEqual(actions(['unknown_forbidden', 'unknown'], { restored: true }), ['resume', 'reauth']);
+  });
+  it('UNKNOWN_FORBIDDEN＋CONFLICT：重新登入前只有「重新登入」；恢復後查詢並續傳、重新登入、重新讀取', () => {
+    assert.deepEqual(actions(['unknown_forbidden', 'conflict']), ['reauth']);
+    assert.deepEqual(actions(['unknown_forbidden', 'conflict'], { restored: true }), ['resume', 'reauth', 'reread']);
+  });
+  it('ERROR＋UNKNOWN：查詢並續傳、重新送出未確認；沒有關閉；整體是 UNKNOWN', () => {
+    assert.deepEqual(actions(['error', 'unknown']), ['resume', 'resend-unconfirmed']);
+    assert.equal(statusOf(['error', 'unknown']), SubmitStatus.UNKNOWN);
+  });
+  it('COMPLETED＋CONFLICT：關閉、重新讀取；整體是 CONFLICT，不顯示完成', () => {
+    assert.deepEqual(actions(['completed', 'conflict']), ['close', 'reread']);
+    const m = sequenceModel(state(['completed', 'conflict']), { label: '課表' });
+    assert.equal(m.status, SubmitStatus.CONFLICT);
+    assert.notEqual(m.badge, '✓ 完成');
+  });
+});
+
+describe('REV-036-R2-B：UNKNOWN_FORBIDDEN＋UNKNOWN 跨同一個帳號重新登入的實際 I/O', () => {
+  it('重新登入前不做任何 I/O；恢復後以原 operationId 查詢兩步、沒有重送；凍結的命令不變', async () => {
+    const h = await readyA({
+      '1-1': [{ status: SubmitStatus.UNKNOWN_FORBIDDEN, code: 'permission-denied' }],
+      '1-2': [{ status: SubmitStatus.UNKNOWN, code: 'unavailable' }],
+      '1-3': [{ status: SubmitStatus.CONFLICT, code: 'VERSION_CONFLICT' }],
+    });
+    const { entry } = h.session.startSequence('timetable', '課表', edits(['1-1', '1-2', '1-3']), { origin: h.session.origin() });
+    await settledSeq(entry);
+    const ids = entry.op.getState().snapshot.steps.map((x) => x.command.operationId);
+    assert.deepEqual(sequenceModel(entry.op.getState(), { label: '課表', restored: entry.restored }).actions.map(([id]) => id), ['reauth']);
+    const before = h.io().length;
+    h.emit(null); // 重新登入（保留操作）
+    await until(() => h.session.getState().phase === Phase.SIGNED_OUT);
+    assert.equal(h.io().length, before);
+    h.emit(A);
+    await until(() => h.session.getState().phase === Phase.READY && h.session.getState().operations.length === 1);
+    const back = h.session.getState().operations[0];
+    assert.equal(back, entry);
+    assert.equal(back.restored, true);
+    assert.deepEqual(sequenceModel(back.op.getState(), { label: '課表', restored: back.restored }).actions.map(([id]) => id), ['resume', 'reauth', 'reread']);
+    await back.run();
+    assert.deepEqual(h.io().slice(before), ['query:2:1-1', 'query:2:1-2']); // 衝突的第 3 步不重送；沒有 submit
+    assert.deepEqual(back.op.getState().snapshot.steps.map((x) => x.command.operationId), ids);
+    assert.deepEqual(back.op.getState().snapshot.steps.map((x) => x.status), ['completed', 'completed', 'conflict']);
+  });
+});

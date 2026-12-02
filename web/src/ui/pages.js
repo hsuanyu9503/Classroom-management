@@ -169,12 +169,24 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   }
   const alive = (o) => session.isOrigin(o);
   const actorOf = (o) => ({ uid: o.uid, email: o.email });
-  const sendOp = (o, host, kind, label, cmd) => started(session.startOperation(kind, label, cmd, { origin: o }), host);
-  const sendSeq = (o, host, kind, label, steps, opts = {}) => started(session.startSequence(kind, label, steps, { origin: o, ...opts }), host);
+  // 每個操作的目標頁面（REV-036-R2-C）：送出時的頁面身分、網址與用到的讀取；重新讀取的狀態只看這個目標
+  const opTargets = new Map();
+  let currentTarget = null; // 目前頁面的業務目標：空間＋完整路由（不含 epoch：同一個帳號重新登入後恢復的操作仍對應原頁面）
+  function track(r) {
+    if (r.entry) {
+      const ids = new Set(session.getState().operations.map((e) => e.id));
+      for (const id of [...opTargets.keys()]) if (!ids.has(id)) opTargets.delete(id);
+      opTargets.set(r.entry.id, { target: currentTarget, href: win.location.hash || '#/', keys: new Set(pageDeps) });
+    }
+    return r;
+  }
+  const sendOp = (o, host, kind, label, cmd) => started(track(session.startOperation(kind, label, cmd, { origin: o })), host);
+  const sendSeq = (o, host, kind, label, steps, opts = {}) => started(track(session.startSequence(kind, label, steps, { origin: o, ...opts })), host);
   /** 非同步的準備：期間不能開始另一個送出；fn 回來後由呼叫者以 alive(o) 核對來源 */
   async function prepare(o, fn) {
     preparing = o;
-    try { return await fn(); } finally { if (preparing === o) preparing = null; }
+    shell.render(); // 準備中：其他送出入口立即停用
+    try { return await fn(); } finally { if (preparing === o) { preparing = null; shell.render(); } }
   }
   /** 來源工作階段的讀取（伺服器）；來源失效時讀取失敗也不影響目前的帳號（不觸發權限確認或額度提示） */
   function readAs(o, fn) {
@@ -184,7 +196,21 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   }
   function readFailed(err, o) { return alive(o) && !err?.stale ? handleReadFailure(err) : null; }
   const confirmAs = async (o, ...args) => (await prepare(o, () => shell.confirm(...args))) && alive(o);
-  const submitDisabled = () => ui.offline;
+  /**
+   * 新送出的入口是否停用（SPEC §4.3 第 2 點；REV-040-R2）：離線、不在可送出的狀態（帳號確認中、轉換中）、登出中、
+   * 準備中（伺服器讀取或確認視窗）或有操作正在送出／查詢。結果尚未確認時入口仍可按，按下後說明原因（REV-040）。
+   * 一般表單編輯與導覽不受影響。按鈕標示 data-submit，狀態改變時由 syncSubmit 即時更新（不等頁面重建）。
+   */
+  function submitBlocked() {
+    const st = session.getState();
+    return ui.offline || st.phase !== 'ready' || !!st.loggingOut || !!(preparing && session.isOrigin(preparing))
+      || st.operations.some((e) => e.op.getState().phase !== 'ready');
+  }
+  const gate = () => ({ disabled: submitBlocked(), dataset: { submit: '1' } });
+  function syncSubmit(root) {
+    const off = submitBlocked();
+    for (const el of root.querySelectorAll('[data-submit]')) el.disabled = off;
+  }
   const nav = (page) => h('nav', { className: 'page-nav', 'aria-label': '頁面' },
     ...[
       ['home', '#/', '我的班級'],
@@ -295,7 +321,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       roles,
       field('科目', subject, '選「科任班」時必填'),
       h('div', { className: 'actions' },
-        h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '確認建立'),
+        h('button', { type: 'submit', className: 'btn btn-primary', ...gate() }, '確認建立'),
         h('a', { className: 'btn', href: '#/' }, '取消')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -362,7 +388,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       field('科目', subject, c.teachingRole === 'subject_teacher' ? '科任班必填' : '導師班可以不填'),
       h('p', { className: 'hint' }, `我的角色：${ROLE[c.teachingRole]}（建立後不能修改）`),
       h('div', { className: 'actions' },
-        h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '儲存修改'),
+        h('button', { type: 'submit', className: 'btn btn-primary', ...gate() }, '儲存修改'),
         h('a', { className: 'btn', href: classHref(r.workspaceId, r.classId) }, '取消')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -376,7 +402,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     });
     const archiveBox = h('div', { className: 'actions' });
     archiveBox.append(h('button', {
-      type: 'button', className: 'btn btn-danger', disabled: submitDisabled(), 'data-testid': 'archive-class',
+      type: 'button', className: 'btn btn-danger', ...gate(), 'data-testid': 'archive-class',
       onClick: async () => {
         const o = begin(archiveBox);
         if (!o) return;
@@ -399,7 +425,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   function viewTimetable(st, r) {
     const t = termsData();
     const base = all(t, classesData(), scheduleData());
-    if (base.status !== 'ok') return panel('timetable', '我的課表', base.status === 'error' ? failed(base.failure) : loading());
+    if (base.status !== 'ok') return panel('timetable', '我的課表', operationsArea(st), base.status === 'error' ? failed(base.failure) : loading());
     const terms = activeTerms(t.value);
     const termId = r.termId ?? termFor(today(), t.value) ?? terms[0]?.termId ?? null;
     if (!termId) {
@@ -407,7 +433,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
         h('a', { className: 'btn', href: '#/settings' }, '前往節次與日曆'));
     }
     const s = slotsData(termId);
-    if (s.status !== 'ok') return panel('timetable', '我的課表', s.status === 'error' ? failed(s.failure) : loading('課表載入中…'));
+    if (s.status !== 'ok') return panel('timetable', '我的課表', operationsArea(st), s.status === 'error' ? failed(s.failure) : loading('課表載入中…'));
     const classes = classesData().value;
     const active = classes.filter((c) => c.status === 'active');
     const byId = classMap(classes);
@@ -441,7 +467,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
             has && over ? h('span', { className: 'tag tag-warn' }, '超過當天節數') : null);
         })))));
     form.append(h('div', { className: 'table-scroll' }, table),
-      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled(), 'data-testid': 'timetable-submit' }, '送出修改')));
+      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', ...gate(), 'data-testid': 'timetable-submit' }, '送出修改')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const o = begin(form);
@@ -476,10 +502,10 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const base = all(t, classesData(), scheduleData(), dayData(date), changesData(date));
     const dateInput = h('input', { type: 'date', className: 'input', value: date, onChange: (e) => { if (isValidDate(e.target.value)) win.location.hash = `#/changes/${e.target.value}`; } });
     const top = [field('日期', dateInput, '調課只影響這一天，不改學期課表')];
-    if (base.status !== 'ok') return panel('changes', '調課', ...top, base.status === 'error' ? failed(base.failure) : loading());
+    if (base.status !== 'ok') return panel('changes', '調課', ...top, operationsArea(st), base.status === 'error' ? failed(base.failure) : loading());
     const termId = termFor(date, t.value);
     const s = termId ? slotsData(termId) : { status: 'ok', value: [] };
-    if (s.status !== 'ok') return panel('changes', '調課', ...top, s.status === 'error' ? failed(s.failure) : loading());
+    if (s.status !== 'ok') return panel('changes', '調課', ...top, operationsArea(st), s.status === 'error' ? failed(s.failure) : loading());
     const classes = classesData().value;
     const active = classes.filter((c) => c.status === 'active');
     const changes = changesData(date).value;
@@ -493,7 +519,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const subject = trackManual(textInput('subject', '', { maxlength: 30 }));
     const note = textInput('note', '', { maxlength: 100 });
     form.append(field('節次', period), field('調課方式', action), field('班級', classSel, '「取消這一節」不用選'), field('科目', subject), field('備註', note, '最多 100 字'),
-      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '送出調課')));
+      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', ...gate() }, '送出調課')));
     classSel.addEventListener('change', () => autoSubject(subject, classes.find((x) => x.classId === classSel.value)));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -515,7 +541,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       ...changes.filter((c) => c.status === 'active').sort((a, b) => a.period - b.period).map((c) => {
         const li = h('li', {}, `第 ${c.period} 節｜${ACTION[c.action]}${c.classId ? `｜${classMap(classes)[c.classId]?.name ?? c.classId}｜${c.subject}` : ''}${c.note ? `｜${c.note}` : ''} `);
         li.append(h('button', {
-          type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `revert-${c.period}`,
+          type: 'button', className: 'btn', ...gate(), 'data-testid': `revert-${c.period}`,
           onClick: () => {
             const o = begin(li);
             if (!o) return;
@@ -544,7 +570,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     form.append(h('div', { className: 'table-scroll' }, h('table', { className: 'grid' }, h('caption', {}, '每天的節數與上午、下午的分界（D-27）'),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '星期'), h('th', { scope: 'col' }, '節數'), h('th', { scope: 'col' }, '上午最後一節'))), h('tbody', {}, ...rows))),
     field('批改時間', review, '批改日（下一個上課日）的這個時間後，未確認的作業轉為缺交（W1-B）'),
-    h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '儲存節次設定')));
+    h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', ...gate() }, '儲存節次設定')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const o = begin(form);
@@ -577,7 +603,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     }, '填入建議日期');
     form.append(field('學期代碼', termId, '「學年度-1」上學期、「學年度-2」下學期'), h('div', { className: 'actions' }, suggest),
       field('開始日', start), field('結束日（不含這一天）', end, '建議日期只是參考，請依學校行事曆確認'), field('名稱', label),
-      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '儲存學期')));
+      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', ...gate() }, '儲存學期')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const o = begin(form);
@@ -591,12 +617,12 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       const li = h('li', {}, `${x.termId}｜${x.label}｜${x.startDate}～${addDays(x.endDateExclusive, -1)} `);
       li.append(
         h('button', {
-          type: 'button', className: 'btn', disabled: submitDisabled(), onClick: () => {
+          type: 'button', className: 'btn', onClick: () => {
             termId.value = x.termId; start.value = x.startDate; end.value = x.endDateExclusive; label.value = x.label; termId.focus();
           },
         }, '修改'),
         h('button', {
-          type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `remove-term-${x.termId}`,
+          type: 'button', className: 'btn', ...gate(), 'data-testid': `remove-term-${x.termId}`,
           onClick: async () => {
             const o = begin(li);
             if (!o) return;
@@ -626,7 +652,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const makeup = select('makeupWeekday', [1, 2, 3, 4, 5, 6, 7].map((x) => [x, `比照星期${WEEKDAY[x]}`]), 1);
     const label = textInput('label', '', { maxlength: 30 });
     form.append(field('日期', date), field('類型', type), field('補課日比照', makeup, '只有「補課日」需要'), field('名稱', label, '例如「國慶日」「運動會」'),
-      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '儲存這一天')));
+      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', ...gate() }, '儲存這一天')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const o = begin(form);
@@ -659,7 +685,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const list = h('ul', { className: 'lesson-list', 'data-testid': 'day-list' }, ...active.map((x) => {
       const li = h('li', {}, `${x.date}（星期${WEEKDAY[isoWeekday(x.date)]}）｜${dayText(x)} `);
       li.append(h('button', {
-        type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `remove-day-${x.date}`,
+        type: 'button', className: 'btn', ...gate(), 'data-testid': `remove-day-${x.date}`,
         onClick: () => {
           const o = begin(li);
           if (!o) return;
@@ -757,12 +783,12 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
           `${x.date}（星期${WEEKDAY[isoWeekday(x.date)]}）${x.label}（${HOLIDAY_KIND[x.kind] ?? x.kind}）｜${DIFF_TEXT[x.diff]}`,
           x.diff === 'different' ? h('span', { className: 'tag tag-warn' }, `目前：${dayText(x.cur)}`) : null)))),
         h('div', { className: 'actions' }, h('button', {
-          type: 'button', className: 'btn btn-primary', disabled: submitDisabled(), 'data-testid': 'holiday-confirm',
+          type: 'button', className: 'btn btn-primary', ...gate(), 'data-testid': 'holiday-confirm',
           onClick: () => { void confirmHolidays(box, p); },
         }, '確認加入')));
     }
     box.append(h('h3', {}, '加入國定假日'), field('學年度', year),
-      h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn', disabled: submitDisabled(), onClick: () => startPreview(box, year.value), 'data-testid': 'holiday-preview' }, '預覽')),
+      h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn', ...gate(), onClick: () => startPreview(box, year.value), 'data-testid': 'holiday-preview' }, '預覽')),
       body);
     return box;
   }
@@ -770,7 +796,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   function viewSettings(st, r) {
     const month = r.month && /^\d{4}-\d{2}$/.test(r.month) ? r.month : today().slice(0, 7);
     const base = all(termsData(), scheduleData());
-    if (base.status !== 'ok') return panel('settings', '節次與日曆', base.status === 'error' ? failed(base.failure) : loading());
+    if (base.status !== 'ok') return panel('settings', '節次與日曆', operationsArea(st), base.status === 'error' ? failed(base.failure) : loading());
     return panel('settings', '節次與日曆', operationsArea(st),
       h('h2', { className: 'section-title' }, '節次與批改時間'), scheduleForm(scheduleData().value),
       termsSection(termsData().value),
@@ -783,7 +809,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const a = load('allowlist', (db, hooks) => listAllowlist(db, { hooks }));
     const p = load('principals', (db, hooks) => listPrincipals(db, { hooks }));
     const s = all(a, p);
-    if (s.status !== 'ok') return panel('users', '使用者名單', s.status === 'error' ? failed(s.failure) : loading());
+    if (s.status !== 'ok') return panel('users', '使用者名單', operationsArea(st), s.status === 'error' ? failed(s.failure) : loading());
     const me = st.user;
     const principalsByEmail = Object.fromEntries(p.value.map((x) => [x.email?.toLowerCase(), x]));
     const rows = a.value.slice().sort((x, y) => x.id.localeCompare(y.id)).map((x) => {
@@ -800,16 +826,16 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       };
       cell.append(
         x.status === 'active' && !isSelf && !protectedAdmin ? h('button', {
-          type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `revoke-${x.id}`,
+          type: 'button', className: 'btn', ...gate(), 'data-testid': `revoke-${x.id}`,
           onClick: act('allowlist.revoke', `撤銷 ${x.id}`, (o) => C.allowlistRevoke({ actor: actorOf(o), adminHome: o.workspaceId, email: x.id, expectedVersion: x.version }),
             ['撤銷白名單', `撤銷 ${x.id} 後，這個帳號下一次讀寫就會被拒絕。確定嗎？`, '確認撤銷']),
         }, '撤銷') : '',
         x.status === 'revoked' && !protectedAdmin ? h('button', {
-          type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `readd-${x.id}`,
+          type: 'button', className: 'btn', ...gate(), 'data-testid': `readd-${x.id}`,
           onClick: act('allowlist.add', `重新加入 ${x.id}`, (o) => C.allowlistAdd({ actor: actorOf(o), adminHome: o.workspaceId, email: x.id, note: x.note ?? '', expectedVersion: x.version })),
         }, '重新加入') : '',
         pr && pr.status === 'active' && !isSelf && !protectedAdmin ? h('button', {
-          type: 'button', className: 'btn btn-danger', disabled: submitDisabled(), 'data-testid': `disable-${x.id}`,
+          type: 'button', className: 'btn btn-danger', ...gate(), 'data-testid': `disable-${x.id}`,
           onClick: act('principal.disable', `停用 ${x.id}`, (o) => C.principalDisable({ actor: actorOf(o), adminHome: o.workspaceId, targetUid: pr.id, expectedVersion: pr.version }),
             ['停用帳號', `停用 ${x.id} 後，這個帳號無法再使用本網站（資料保留）。確定嗎？`, '確認停用']),
         }, '停用帳號') : '');
@@ -825,7 +851,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const email = h('input', { type: 'email', name: 'email', className: 'input', autocomplete: 'off' });
     const note = textInput('note', '', { maxlength: 200 });
     form.append(field('Google 帳號 email', email), field('備註', note, '最多 200 字'),
-      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '加入白名單')));
+      h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', ...gate() }, '加入白名單')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const o = begin(form);
@@ -853,6 +879,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const k = (name) => `p:${name}:${JSON.stringify(r)}:${version}:${ops}:${ui.offline}:${st.access?.isAdmin}`;
     // 頁面身分（REV-034）：與重建版本分開；同一個工作階段、同一個空間、同一個完整路由才是同一頁
     const identity = `${name0(r)}|${session.context().epoch}|${W()}|${JSON.stringify(r)}`;
+    currentTarget = `${W()}|${JSON.stringify(r)}`;
     const rec = (name, build) => ({
       key: k(name),
       identity,
@@ -882,14 +909,23 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     return c.status === 'ok' ? c.value.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')) : null;
   }
 
-  /** 目前頁面資料的重新讀取狀態（送出結果元件用；寫入結果與重新讀取結果分開，REV-036） */
-  function rereadState() {
-    const entries = [...pageDeps].map((k) => ui.cache.get(k)).filter(Boolean);
+  /**
+   * 某個操作的目標資料的重新讀取狀態（送出結果元件用；REV-036、REV-036-R2-C）。
+   * 寫入結果（收據）另外顯示；這裡只回答「原操作的目標頁面是否已重新讀取」：
+   *   'elsewhere'：目前不在原操作的頁面（其他班級、學期、日期…），不代表原目標已重新讀取；
+   *   'loading'／'failed'／'ok'：原頁面的讀取狀態（送出結束時快取已清空，回到原頁面才會重新讀取）。
+   */
+  function rereadState(opId) {
+    const t = opTargets.get(opId);
+    if (!t) return null;
+    if (t.target !== currentTarget) return 'elsewhere';
+    const entries = [...t.keys].map((k) => ui.cache.get(k));
     if (!entries.length) return null;
-    if (entries.some((x) => x.status === 'loading')) return 'loading';
+    if (entries.some((x) => !x || x.status === 'loading')) return 'loading';
     if (entries.some((x) => x.status === 'error')) return 'failed';
     return 'ok';
   }
+  const rereadHref = (opId) => opTargets.get(opId)?.href ?? null;
 
-  return { view, reset, classList, rereadState };
+  return { view, reset, classList, rereadState, rereadHref, syncSubmit };
 }

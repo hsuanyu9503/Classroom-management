@@ -28,9 +28,26 @@ const REREAD = {
   loading: '正在重新讀取最新內容…',
   ok: '已重新讀取最新內容，畫面是目前伺服器上的資料。',
   failed: '無法重新讀取最新內容，畫面可能不是最新的。',
+  // REV-036-R2-C：已離開原操作的頁面
+  elsewhere: '目前畫面不是這個操作修改的頁面，還沒有重新讀取原頁面；請回到原頁面查看最新內容。',
 };
 
 /** 卡片的內容（純函式，單元測試用） */
+/**
+ * 動作矩陣（PR #12 REV-036-R2-B）。「未解決」＝尚未確認、尚未送出或等待送出的步驟。
+ *
+ * | 步驟狀態的組合                                       | 動作                                             |
+ * |------------------------------------------------------|--------------------------------------------------|
+ * | 送出中                                               | （無）                                           |
+ * | 有 UNKNOWN_FORBIDDEN，尚未以同一個帳號恢復（不論其他）| 重新登入                                         |
+ * | 有 UNKNOWN_FORBIDDEN，已恢復                          | 查詢並續傳、重新登入（＋重新讀取，有衝突／未獲允許時）|
+ * | 有其他未解決的步驟（含混合 MISMATCH、ERROR、CONFLICT）| 查詢並續傳、重新送出未確認的項目（有 UNKNOWN 時）（＋重新讀取）|
+ * | 沒有未解決的步驟，有 MISMATCH                         | （無重試、無關閉，請重新整理頁面）（＋重新讀取）  |
+ * | 沒有未解決的步驟，沒有 MISMATCH                       | 關閉（＋重新讀取）                               |
+ *
+ * 實際 I/O 由 M2 sequence.js 決定：已完成、衝突、未獲允許、不一致、錯誤的步驟一律跳過（不重送）；
+ * 「查詢並續傳」對尚未確認的步驟先以原 operationId 查詢收據。
+ */
 export function sequenceModel(s, { label, restored = false, reread = null }) {
   const snap = s.snapshot;
   const sending = s.phase !== 'ready';
@@ -42,21 +59,27 @@ export function sequenceModel(s, { label, restored = false, reread = null }) {
       : `${label}：${snap.completed}／${snap.total} 完成，其餘見下方`;
   const actions = [];
   if (!sending) {
-    if (lockedOut && !restored) actions.push(['reauth', '重新登入']);
-    else if (open > 0) {
-      actions.push(['resume', '查詢並續傳']);
-      if (snap.unresolved > 0 && !lockedOut) actions.push(['resend-unconfirmed', '重新送出未確認的項目']);
-      if (lockedOut) actions.push(['reauth', '重新登入']);
+    if (lockedOut && !restored) actions.push(['reauth', '重新登入']); // 既有 P4 契約：只有重新登入
+    else {
+      if (open > 0) {
+        actions.push(['resume', '查詢並續傳']);
+        if (snap.unresolved > 0 && !lockedOut) actions.push(['resend-unconfirmed', '重新送出未確認的項目']);
+        if (lockedOut) actions.push(['reauth', '重新登入']);
+      }
+      if (open === 0 && !has(SubmitStatus.MISMATCH)) actions.push(['close', '關閉']);
+      if (has(SubmitStatus.CONFLICT) || has(SubmitStatus.FORBIDDEN)) actions.push(['reread', '重新讀取']);
     }
-    if (open === 0 && !has(SubmitStatus.MISMATCH)) actions.push(['close', '關閉']);
-    if (has(SubmitStatus.CONFLICT) || has(SubmitStatus.FORBIDDEN)) actions.push(['reread', '重新讀取']);
   }
   const body = [];
   if (s.quota) body.push(QUOTA_MESSAGE);
   if (lockedOut && !restored) body.push('有項目的結果尚未確認，而且目前無法存取。請以同一個帳號重新登入；原本的操作與送出紀錄會保留，登入後可以查詢結果。');
   else if (snap.unresolved > 0) body.push('「尚未確認」的項目可能已完成，也可能沒有。請先「查詢並續傳」；查不到時才會重新送出同一操作，不會重複修改。');
   if (snap.failed > 0) body.push('衝突、未獲允許、不一致或錯誤的項目沒有寫入，也不會重送。衝突時請按「重新讀取」看最新內容，再決定是否重新修改。');
-  if (has(SubmitStatus.MISMATCH)) body.push('「不一致」是網站的錯誤，不會自動重試。請重新整理頁面後再操作；如果持續發生，請聯絡管理者。');
+  if (has(SubmitStatus.MISMATCH)) {
+    body.push(open > 0
+      ? '「不一致」是網站的錯誤：不一致的項目不會重送，也不會自動重試；其他尚未確認的項目仍可「查詢並續傳」。處理完後請重新整理頁面；如果持續發生，請聯絡管理者。'
+      : '「不一致」是網站的錯誤：不一致的項目不會重送，也不會自動重試。請重新整理頁面後再操作；如果持續發生，請聯絡管理者。');
+  }
   const steps = snap.steps.map((x) => {
     const v = x.status === SubmitStatus.COMPLETED ? x.result?.receipt?.currentVersion : null;
     return {
@@ -78,13 +101,15 @@ export function sequenceModel(s, { label, restored = false, reread = null }) {
   };
 }
 
-export function createSequenceCard(entry, { offline, onAction, reread = () => null }) {
+export function createSequenceCard(entry, { offline, onAction, reread = () => null, rereadHref = () => null }) {
   const root = h('section', { className: 'result-card', 'aria-live': 'polite', 'aria-labelledby': `seq-title-${entry.id}`, tabindex: '-1', dataset: { operationId: entry.id, kind: 'sequence' } });
   let lastKey = null;
   let lastPhase = null;
   function render() {
-    const m = sequenceModel(entry.op.getState(), { label: entry.label, restored: entry.restored, reread: reread() });
-    const key = JSON.stringify({ ...m, off: offline() });
+    const r = reread();
+    const m = sequenceModel(entry.op.getState(), { label: entry.label, restored: entry.restored, reread: r });
+    const back = m.rereadText && r === 'elsewhere' ? rereadHref() : null;
+    const key = JSON.stringify({ ...m, off: offline(), back });
     if (key === lastKey) return;
     lastKey = key;
     const focusedAction = root.contains(document.activeElement) ? document.activeElement?.dataset?.action : null;
@@ -97,7 +122,8 @@ export function createSequenceCard(entry, { offline, onAction, reread = () => nu
       h('h3', { className: 'result-subtitle' }, '寫入結果'),
       h('ol', { className: 'step-list' }, ...m.steps.map((x) => h('li', { dataset: { step: x.key, status: x.status }, className: `step step-${TONE[x.status] ?? 'sending'}` },
         x.text, x.small ? h('small', { className: 'result-small' }, ` ${x.small}`) : null))),
-      m.rereadText ? h('p', { className: 'result-body', 'data-testid': 'seq-reread' }, `畫面資料：${m.rereadText}`) : null,
+      m.rereadText ? h('p', { className: 'result-body', 'data-testid': 'seq-reread' }, `畫面資料：${m.rereadText}`,
+        back ? [' ', h('a', { href: back }, '回到原頁面')] : null) : null,
       m.actions.length ? h('div', { className: 'actions' }, ...m.actions.map(([id, label]) => h('button', {
         type: 'button', className: id === 'resume' || id === 'reauth' ? 'btn btn-primary' : 'btn', dataset: { action: id },
         disabled: offline() && id !== 'close' && id !== 'reauth', onClick: () => onAction(id, entry),

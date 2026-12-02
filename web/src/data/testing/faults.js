@@ -46,10 +46,11 @@ export function queryUnavailable({ times = 1 } = {}) {
 }
 
 /** 讀取失敗（頁面讀取與帳號確認；例如 resource-exhausted＝E3） */
-export function readFault(code, { times = 1 } = {}) {
+export function readFault(code, { times = 1, only } = {}) {
   let left = times;
   return {
-    beforeRead() {
+    beforeRead(kind) {
+      if (only && kind !== only) return;
       if (left > 0) {
         left -= 1;
         throw fault(code, `模擬讀取失敗（${code}）`);
