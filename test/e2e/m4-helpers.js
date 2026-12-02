@@ -8,10 +8,10 @@ export async function done(page) {
   await card(page).getByRole('button', { name: '關閉' }).click();
 }
 
-export async function newTeacher(page, label) {
+export async function newTeacher(page, label, { remember } = {}) {
   const acct = await freshAccount(label);
   await gotoApp(page);
-  await signIn(page, acct);
+  await signIn(page, acct, remember ? { remember: true } : undefined);
   await expect(page.getByTestId('activated')).toBeVisible();
   await done(page); // 建立個人空間的結果元件
   const [p] = await principalByEmail(acct.email);

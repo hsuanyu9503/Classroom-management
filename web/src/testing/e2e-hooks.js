@@ -42,6 +42,7 @@ export function installTestHooks(config) {
   let signOutGate = null;
   let terminateGate = null;
   let kept = [];
+  let keptEntries = [];
   let fbRef = null;
   let todayOverride = null;
   const verifiedHolidays = new Set();
@@ -87,7 +88,9 @@ export function installTestHooks(config) {
     releaseSignOut() { signOutGate?.release(); signOutGate = null; },
     holdTerminate() { terminateGate = gate(); },
     releaseTerminate() { terminateGate?.release(); terminateGate = null; },
-    keepOperations() { kept = session.getState().operations.map((e) => e.op); return kept.length; },
+    keepOperations() { keptEntries = session.getState().operations.slice(); kept = keptEntries.map((e) => e.op); return kept.length; },
+    /** 保存的序列以舊參照續傳（REV-041：換帳號後不得對新的 Firestore 實例做 I/O） */
+    async runKept() { for (const e of keptEntries) if (typeof e.run === 'function') { await e.run(); await e.run({ resendUnconfirmed: true }); } return keptEntries.length; },
     async sendKept() { for (const op of kept) await op.send(); return kept.map((op) => op.getState().status); },
     async queryKept() { for (const op of kept) await op.query(); return kept.map((op) => op.getState().status); },
     ioCount: () => ({ ...io }),
