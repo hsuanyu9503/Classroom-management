@@ -14,7 +14,7 @@
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
-- **M4 班級、課表與日曆**（`claude/m4-classes`，PR #12，L3）：第 1 輪 REQUEST CHANGES（REV-033～042）→ 第 2 輪 REQUEST CHANGES（REV-033～035、037、038、041 CLOSED，REV-042 ACCEPTED；剩 REV-036-R2-A／B／C、REV-040-R2）→ 已修正，等待第 3 輪複驗（§4.1、§7；`docs/reviews/PR12-review-2.md`）。負責人決策 D-53～D-56（§3.1）。REV-039 為 DEFERRED（負責人接受，另以獨立資料 PR 處理，不阻擋 M4 合併；§4.1 DATA-HOL-115）：115 學年度國定假日清單核對前，正式建置只能逐日加入假日。
+- **M4 班級、課表與日曆**（`claude/m4-classes`，PR #12，L3）：第 1 輪 REQUEST CHANGES（REV-033～042）→ 第 2 輪 REQUEST CHANGES（REV-033～035、037、038、041 CLOSED，REV-042 ACCEPTED；剩 REV-036-R2-A／B／C、REV-040-R2）→ 第 3 輪 REQUEST CHANGES（REV-036-R2-A／B、REV-040-R2 CLOSED；剩 REV-036-R3-C1／C2）→ 已修正，等待第 4 輪複驗（§4.1、§7；`docs/reviews/PR12-review-2.md`、`PR12-review-3.md`）。負責人決策 D-53～D-56（§3.1）。REV-039 為 DEFERRED（負責人接受，另以獨立資料 PR 處理，不阻擋 M4 合併；§4.1 DATA-HOL-115）：115 學年度國定假日清單核對前，正式建置只能逐日加入假日。
 - 下一步：M4 審查與合併 → M5（重複匯入依 D-44）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
@@ -252,6 +252,17 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
+### M4 第 3 輪審查修正（PR #12，REV-036-R3-C1／C2，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 反例（修正前，Reviewed Head `4a632ad`） | E2E `test/e2e/review-pr12-r3.spec.js` | 3/3 失敗（見 `docs/reviews/PR12-review-3.md`） |
+| 單元測試 | `npm run test:unit` | 已通過 296/296（新增 `review-pr12-r3.test.js` 8 項） |
+| Rules、資料層 | `npm run test:rules`、`test:data` | 已通過 362/362、53/53（Rules 未修改） |
+| E2E | `npm run test:e2e` | 已通過 116/116（新增 `review-pr12-r3.spec.js` 3 項） |
+| M4＋審查規格重複 5 次 | `--repeat-each 5` | 已通過 210/210 |
+| lint、建置、安全檢查 | `lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
+
 ### M4 第 2 輪審查修正（PR #12，REV-036-R2-A／B／C、REV-040-R2，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
 
 | 項目 | 命令 | 結果 |
@@ -454,3 +465,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-02 | ChatGPT → 負責人 → Claude Code | PR #12 第 2 輪複驗（Reviewed Head `521aae4`）：REQUEST CHANGES；REV-033～035、037、038、041 CLOSED，REV-042 ACCEPTED；剩 REV-036-R2-A／B／C、REV-040-R2 |
 | 2026-12-02 | 負責人 → Claude Code | REV-039 採方案 A：官方清單另以獨立資料 PR 核對及啟用，核對前維持 `verified: false`，不阻擋 M4 程式合併（§4.1 DATA-HOL-115）；D-54 文字改為明文行為，移除選項字母 |
 | 2026-12-02 | Claude Code | 第 2 輪修正：先提交反例（`61ced24`），再修正 REV-036-R2-A／B／C、REV-040-R2；等待第 3 輪複驗 |
+| 2026-12-02 | ChatGPT → 負責人 → Claude Code | PR #12 第 3 輪複驗（Reviewed Head `4a632ad`）：REQUEST CHANGES；REV-036-R2-A／B、REV-040-R2 CLOSED；剩 REV-036-R3-C1／C2（重新讀取綁定命令實際修改的目標） |
+| 2026-12-02 | Claude Code | 第 3 輪修正：先提交反例（`181a294`），再以命令推導重新讀取目標；等待第 4 輪複驗 |
