@@ -63,8 +63,9 @@ export function createRosterPages(x) {
     actor: actorOf(o), workspaceId: o.workspaceId, classId: c, source,
     // 凍結前的讀取以序列所屬的工作階段進行（PR #15 REV-044：同帳號恢復後用新的 Firestore 實例；換帳號後不讀、晚到的丟棄）。
     // 空間與班級來自原來源（o、c），不會因為目前頁面或帳號改變
-    readRoster: (step, ctx) => ctx.read((db, hooks) => readRosterForBatch(db, o.workspaceId, c,
-      step.meta.items.map((i) => i.studentNumber), step.meta.items.filter((i) => Array.isArray(i.identity)).map((i) => i.displayName), { hooks })),
+    // alive：多段讀取在每一段開始前檢查來源仍有效（REV-044-R2）
+    readRoster: (step, ctx) => ctx.read((db, hooks, alive) => readRosterForBatch(db, o.workspaceId, c,
+      step.meta.items.map((i) => i.studentNumber), step.meta.items.filter((i) => Array.isArray(i.identity)).map((i) => i.displayName), { hooks, alive })),
   });
   const sendImport = (o, host, c, label, plan, source) => sendSeq(o, host, 'roster', label, rosterSteps(plan), {
     // 名冊依序送出：第一個未完成的批次停住後面所有批次（M2 名冊契約；PR #15 REV-046 負責人方案 A）；可由老師結束

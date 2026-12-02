@@ -232,13 +232,16 @@ export function createSession({ platform, data, faults = null, options = {} }) {
      * 凍結前的讀取（PR #15 REV-044）：綁定這個序列「目前所屬」的工作階段，而不是頁面開始時的 epoch，也不是全域的 context()。
      * 同一個帳號重新登入恢復（rebind）後以新的 Firestore 實例讀取；換帳號或登出後不開始新的讀取，
      * 讀取開始後才失效的（晚到的結果）一律丟棄，不凍結、不送出。
+     * PR #15 REV-044-R2：fn 真正開始前（microtask 之後）再檢查一次；fn 取得 alive()，多段讀取在每一段開始前檢查，
+     * 失效後不發出後面的查詢（資料層不依賴全域的工作階段狀態，只呼叫傳入的 alive）。
      */
     const read = (fn) => {
       if (!bound(entry)) return sessionClosed();
       const db = current.db;
+      const alive = () => !!bound(entry) && current.db === db;
       return Promise.resolve()
-        .then(() => fn(db, hooksFor('read')))
-        .then((v) => (bound(entry) && current.db === db ? v : sessionClosed()));
+        .then(() => (alive() ? fn(db, hooksFor('read'), alive) : sessionClosed()))
+        .then((v) => (alive() ? v : sessionClosed()));
     };
     entry.seq = createSequence(steps, {
       stopOnFailure,

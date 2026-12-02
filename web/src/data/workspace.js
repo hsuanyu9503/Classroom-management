@@ -70,9 +70,10 @@ export const listPrincipals = (db, { hooks } = {}) => guarded('principals', hook
 
 const chunks = (xs, n) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 /** 依某欄位查詢多個值（Firestore 的 in 一次最多 30 個值） */
-async function byValues(db, w, coll, field, values, meter) {
+async function byValues(db, w, coll, field, values, meter, check = () => {}) {
   const out = [];
   for (const part of chunks([...new Set(values)], 30)) {
+    check(); // 每一段查詢開始前（PR #15 REV-044-R2）
     out.push(...await many(db, query(collection(db, `workspaces/${w}/${coll}`), where(field, 'in', part)), meter));
   }
   return out;
@@ -104,18 +105,24 @@ export const findStudentsByNumber = (db, w, numbers, { hooks } = {}) => guarded(
  * @returns {{ version: number, active: { seatNo: number, studentId: string }[], numbers: { studentNumber: string, studentId: string }[],
  *   named: { studentId: string, seatNo: number, status: string, displayName: string }[] }}
  */
-export const readRosterForBatch = (db, w, c, numbers, names = [], { hooks } = {}) => guarded('rosterBatch', hooks, async (m) => {
+export const readRosterForBatch = (db, w, c, numbers, names = [], { hooks, alive } = {}) => guarded('rosterBatch', hooks, async (m) => {
   // 計量（只在測試）：學號查詢與同名查詢另外分類，合計＝這一批的讀取
   const sub = (k) => (m && typeof hooks?.countReads === 'function' ? (n) => hooks.countReads(`rosterBatch.${k}`, n) : null);
+  // alive：呼叫者（序列所屬的工作階段）提供的有效性檢查；失效後不發出後面的查詢（PR #15 REV-044-R2）
+  const check = () => {
+    if (typeof alive === 'function' && !alive()) throw new DataError('SESSION_CLOSED', '操作不屬於目前的登入工作階段');
+  };
+  check();
   const meta = await one(db, rosterPath(w, c), m);
+  check();
   const nameList = [...new Set(names.filter((x) => typeof x === 'string' && x))];
   // 有姓名要比對時讀本班全部在籍（含停用：停用的同名學生也是候選人）；否則只讀在籍中的
   const enrollments = await many(db, nameList.length
     ? query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c))
     : query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c), where('status', '==', 'active')), m);
   const list = numbers.filter((x) => typeof x === 'string' && x);
-  const owners = list.length ? await byValues(db, w, 'students', 'studentNumber', list, sub('numbers')) : [];
-  const sameName = nameList.length ? await byValues(db, w, 'students', 'displayName', nameList, sub('names')) : [];
+  const owners = list.length ? await byValues(db, w, 'students', 'studentNumber', list, sub('numbers'), check) : [];
+  const sameName = nameList.length ? await byValues(db, w, 'students', 'displayName', nameList, sub('names'), check) : [];
   const nameOf = new Map(sameName.map((x) => [x.studentId, x.displayName]));
   return {
     version: meta?.version ?? 0,
