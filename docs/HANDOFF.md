@@ -14,8 +14,8 @@
 - W1-C 點名與請假的規則已全部決定（D-23～D-30）。
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
-- **M4 班級、課表與日曆**（`claude/m4-classes`，PR #12，L3）：第 1 輪 REQUEST CHANGES（REV-033～042）→ 第 2 輪 REQUEST CHANGES（REV-033～035、037、038、041 CLOSED，REV-042 ACCEPTED；剩 REV-036-R2-A／B／C、REV-040-R2）→ 第 3 輪 REQUEST CHANGES（REV-036-R2-A／B、REV-040-R2 CLOSED；剩 REV-036-R3-C1／C2）→ 第 4 輪（Reviewed Head `39d2685`）**CONDITIONAL APPROVAL**：REV-036-R3-C1／C2 CLOSED；新發現 REV-036-R4-C3（同月份多日期的重新讀取，只影響尚未啟用的國定假日批次匯入）由負責人決定延後併入 DATA-HOL-115（**未修正、未關閉**）。本收尾 commit 只更新文件；**合併尚未授權**，需經確認新 Head 的文件差異後由負責人另行授權（§4.1、§7；`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`）。負責人決策 D-53～D-56（§3.1）。REV-039 為 DEFERRED（負責人接受，另以獨立資料 PR 處理，不阻擋 M4 合併；§4.1 DATA-HOL-115）：115 學年度國定假日清單核對前，正式建置只能逐日加入假日。
-- 下一步：M4 審查與合併 → M5（重複匯入依 D-44）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
+- **M4 班級、課表與日曆**（PR #12，L3）：**已合併**，merge commit `7c6012f`（2026-12-02；Final Reviewed Head `39d2685`，ChatGPT 四輪 L3 獨立審查 → APPROVED（現行啟用功能）；合併的 Head `b7f58ef`＝`39d2685`＋只改文件的收尾 commit，負責人確認後重新授權；`main` push CI run 46795663006 三個 job 通過）。紀錄：`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`、`PR12-final.md`。負責人決策 D-53～D-56（§3.1）。**延後**：REV-039 與 REV-036-R4-C3 併入 DATA-HOL-115（DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE，未修正、未關閉）；國定假日批次匯入維持停用，老師逐日加入例外日。
+- 下一步：**M5**（名冊與匯入；開工前置見 `docs/plans/M5-pre-implementation.md`，待負責人確認其中的規格缺口後，從最新 `main` 建立 `claude/*` 分支）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -127,7 +127,7 @@
 | M1 ✅ PR #2 | seed＋`firestore.rules`：授權函式（空間主人）、白名單、個人空間、建班、名冊、課表、受控寫入樣板＋Rules 單元測試 （🔍 PR #2 已依 D-33 改寫，審查中） | L3 | 第 14 項；每條規則有允許與拒絕案例；`get()` 次數在上限內 |
 | M2 ✅ PR #4 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
 | M3 ✅ PR #6（`8430cf6`） | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
-| M4 🔍 `claude/m4-classes` | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
+| M4 ✅ PR #12（`7c6012f`） | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
 | M5 | 名冊與匯入（Excel／CSV／貼上） | L2 | 第 5 項；＋**§4.1 Gate：REV-010** |
 | M6 | E2E 全部＋四種尺寸截圖＋DESIGN §6 清單 | L2 | 全部；結果分「已通過／未執行／只經人工檢視」 |
 
@@ -152,7 +152,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **安全續傳**：只續傳尚未確認完成的批次；有結果不明的批次時，先查詢再續傳。重新整理後凍結計畫消失，改以重新讀取的名冊判斷，已存在的學生提示重複、不重建。
 - **驗收**：E2E 以測試注入點分別讓第 N 批「回應遺失」「版本衝突」「無權限」，結果都符合上述規則；完成後名冊與來源一致、沒有重複學生（SPEC §5 第 5 項）。
 
-**REV-011｜M4：課表與調課的解析**　狀態：**PASS**（PR #12 第 2～4 輪複驗；Reviewed Head `39d2685`）。M4 已實作與測試（`web/src/data/calendar.js`、`test/unit/calendar.test.js`、`test/e2e/m4.spec.js`）；PR #12 第 1 輪補 0 節（D-54、REV-038）
+**REV-011｜M4：課表與調課的解析**　狀態：**PASS**（PR #12 第 2～4 輪複驗，合併 `7c6012f`）。M4 已實作與測試（`web/src/data/calendar.js`、`test/unit/calendar.test.js`、`test/e2e/m4.spec.js`）；PR #12 第 1 輪補 0 節（D-54、REV-038）
 - **跨學期課表參照**：某一天使用該日期所屬學期的 `timetables/{termId}`。學期起訖取自 `settings/terms`（D-42）；不得以「目前學期」硬編碼。
 - **封存班級**：Rules 只在寫入時檢查班級未封存，所以既有格子可能指向後來封存的班。M4 須定義並測試其顯示（標示已封存、不可進入點名），不得讓它從畫面消失而不說明。
 - **有效節次**：格子或調課的節次超過 `settings/schedule` 當天的節數時（例如節數改少），須標示，不得當成正常課程。
@@ -160,7 +160,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **日曆與補課日**：依 D-42（`calendarDays/{date}`；假日當天的調課 `add` 不生效並標示）。假日不顯示課程；補課日依指定的星期顯示（SPEC §5 第 6 項）。
 - **驗收**：上述每一項都有單元測試（實際課表解析）與 E2E。
 
-**DATA-HOL-115｜國定假日官方清單的資料啟用（D-55、REV-039）**　狀態：DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE（2026-12-02）；**不阻擋 M4 程式合併**，另以獨立資料 PR 交付
+**DATA-HOL-115｜國定假日官方清單的資料啟用（D-55、REV-039、REV-036-R4-C3）**　狀態：DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE（2026-12-02）；M4 已在此狀態下合併（`7c6012f`）。啟用須**同時**通過 A 組（官方資料核對，第 1～8 點）與 B 組（REV-036-R4-C3 程式修正，第 9 點），再以獨立 PR 取得負責人核准，才能把 `verified` 改為 true 並開放批次匯入
 - 現況：`web/src/data/holidays.js` 的 115 學年度清單 `verified: false`、`checkedAt: null`、`sources: []`；正式建置不提供批次匯入，老師逐日加入例外日。測試建置的虛構核對紀錄（`useVerifiedHolidays`）只供 E2E，**不得**當成正式資料。
 - 獨立資料 PR 的要求：
   1. 逐日核對 115 學年度清單與人事行政總處公告（含紀念日及節日實施條例）。
@@ -180,6 +180,11 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - 修改學期、例外日、節數或課表，會改變某些日期是否上課或有哪些課時：若這些日期已有作業或點名紀錄，確認前列出受影響的班級與日期；**不回頭改寫**已有紀錄。
 - **驗收**：W1-B 與 W1-C 各自以 E2E 涵蓋「已有紀錄的日期被改成假日」「節數改少」「學期起訖改變」的提醒，以及紀錄不被改寫。
 
+**M5 承接的 Gate（PR #12 最終核准，2026-12-02）**
+- 必須承接：REV-010（名冊分批、部分完成與安全續傳）、REV-020（所有名冊寫入入口的重複辨識與座號唯一）、D-44（重複匯入策略）、REV-033（非同步操作的來源工作階段）、REV-034（草稿與業務目標隔離）、REV-036（序列 P4 與命令實際目標的重新讀取）、REV-040（送出控制）、REV-041（序列的帳號生命週期）。
+- **不得**直接套用「依月份（或其他群組）去重後任一鍵讀到即算」的判斷（REV-036-R4-C3 的缺陷）來確認多筆名冊目標；須以實際修改的資料目標與必要的讀取範圍判定是否已重新讀取。
+- 開工前置：`docs/plans/M5-pre-implementation.md`。
+
 **REV-020｜M5：既有座號檢查與重複匯入辨識**（PR #4 審查第 1 輪）
 - 所有名冊新增與座號調整的入口（匯入、貼上、手動新增、調整座號）都必須在送出前，以**伺服器讀取**的最新名冊檢查既有座號，並以 `meta/roster` 版本保證「檢查之後名冊被改就衝突」。
 - **重複匯入的辨識策略必須明確定義，並經負責人確認**；不得直接依姓名推定學生身分。目前 `planRosterImport` 以「同座號＋同姓名」列為 `ALREADY_IN_ROSTER`，是**暫定**做法，M5 須改為 **D-44**：有學號比學號；沒有學號時座號或姓名相同者逐筆由老師確認。
@@ -191,7 +196,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
   - **測試建置**的正向測試：注入點可用，E2E 能以注入完成 SPEC §5 第 10、15 項。
 - `check:bundle` 目前只能證明「沒有被匯入」（`main.js` 尚未使用資料層）；M3 必須擴充為上述兩種測試。
 
-**REV-013-R3｜M3：嘗試紀錄與登入生命週期**（PR #4 第 3 輪複驗；第 4 輪保留並補充）　狀態：M3 已實作與測試（`web/src/app/session.js`、`test/unit/session.test.js`、`test/e2e/results.spec.js`）；PR #6 第 1 輪（REV-022、023、027）補上：立即隔離與安全收尾分開、操作綁定工作階段（舊操作參照不能 I/O）、退役一律在所有送出結束之後（`test/unit/review-pr6-r1.test.js`、`test/e2e/review-pr6.spec.js`）；第 2 輪補上收尾鎖、登出意圖與重試（`test/unit/review-pr6-r2.test.js`、`test/e2e/review-pr6-r2.spec.js`）。**M3 部分最終審查 PASS**（2026-12-01，合併 `8430cf6`）；未完成序列的保留與捨棄：M4 已接上（`test/unit/session-m4.test.js`：同帳號重新登入保留並在新的工作階段續傳、換帳號退役、舊參照不能 I/O）；M5 名冊分批待驗收
+**REV-013-R3｜M3：嘗試紀錄與登入生命週期**（PR #4 第 3 輪複驗；第 4 輪保留並補充）　狀態：M3 已實作與測試（`web/src/app/session.js`、`test/unit/session.test.js`、`test/e2e/results.spec.js`）；PR #6 第 1 輪（REV-022、023、027）補上：立即隔離與安全收尾分開、操作綁定工作階段（舊操作參照不能 I/O）、退役一律在所有送出結束之後（`test/unit/review-pr6-r1.test.js`、`test/e2e/review-pr6.spec.js`）；第 2 輪補上收尾鎖、登出意圖與重試（`test/unit/review-pr6-r2.test.js`、`test/e2e/review-pr6-r2.spec.js`）。**M3 部分最終審查 PASS**（2026-12-01，合併 `8430cf6`）；**M4 接入部分 PASS**（PR #12 第 4 輪，合併 `7c6012f`）；未完成序列的保留與捨棄：M4 已接上（`test/unit/session-m4.test.js`：同帳號重新登入保留並在新的工作階段續傳、換帳號退役、舊參照不能 I/O）；M5 名冊分批待驗收
 - **同帳號重新登入**且仍保留「結果尚未確認」的操作時：**不得**呼叫 `resetAttemptRegistry()`，必須保留提交歷史（`reachedCommit`、`mayHaveWritten`、嘗試代數），重新登入後可查詢與重送同一操作（SPEC §4.3 第 6 點）。
 - **不得在操作仍執行中時清除**：`resetAttemptRegistry()` 在有操作執行中時會拒絕；M3 必須先讓執行中的操作結束（或等待），再清除。
 - **換帳號**：清除紀錄，已知的 `operationId` 轉為已退役，舊操作不得再被送出（送出回 `OPERATION_RETIRED`）；同時清除凍結操作與畫面（SPEC §4.2 第 5 點）。
@@ -199,7 +204,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **清除歷史不得讓已送出過的舊 `operationId` 被誤認為全新的首次操作**（退役規則已實作；M3 不得以其他方式繞過，例如重新載入資料層模組而保留舊操作）。
 - **驗收**：E2E 涵蓋同帳號重新登入後查詢、換帳號後舊操作無法送出、登出時操作執行中的處理。
 
-**REV-012｜M2、M4：多格課表的逐筆受控寫入**　狀態：**PASS**（PR #12 第 4 輪 CONDITIONAL APPROVAL：序列 P4 收尾 REV-036-R2-A／B、R3-C1／C2 CLOSED；Reviewed Head `39d2685`）。M2 資料層部分已實作與測試（`timetable.js`、`sequence.js`）；M4 畫面與 E2E 已實作（`session.startSequence`、`ui/sequence-card.js`、`test/unit/session-m4.test.js`、`test/e2e/m4.spec.js`）；PR #12 第 1 輪補序列的 P4（REV-036）與生命週期 E2E（REV-041，`test/e2e/review-pr12-r1b.spec.js`）；第 2～3 輪補整體狀態、動作矩陣、重新讀取綁定命令實際目標（`review-pr12-r2`、`review-pr12-r3`）。多筆日曆（國定假日）的同月份多日期重新讀取判斷另見 DATA-HOL-115 第 9 點（REV-036-R4-C3，未修正）
+**REV-012｜M2、M4：多格課表的逐筆受控寫入**　狀態：**PASS**（現行多格課表序列；PR #12 第 4 輪、負責人最終核准，合併 `7c6012f`；序列 P4 收尾 REV-036-R2-A／B、R3-C1／C2 CLOSED）。M2 資料層部分已實作與測試（`timetable.js`、`sequence.js`）；M4 畫面與 E2E 已實作（`session.startSequence`、`ui/sequence-card.js`、`test/unit/session-m4.test.js`、`test/e2e/m4.spec.js`）；PR #12 第 1 輪補序列的 P4（REV-036）與生命週期 E2E（REV-041，`test/e2e/review-pr12-r1b.spec.js`）；第 2～3 輪補整體狀態、動作矩陣、重新讀取綁定命令實際目標（`review-pr12-r2`、`review-pr12-r3`）。多筆日曆（國定假日）的同月份多日期重新讀取判斷另見 DATA-HOL-115 第 9 點（REV-036-R4-C3，未修正）
 - 一次編輯多格時，每一格是一個獨立的受控寫入，各自凍結 `operationId` 與 `expectedVersion`，依序送出。
 - **部分成功**：逐格顯示結果（已完成／衝突／結果尚未確認／未獲允許），不得整體顯示成功。
 - **結果未確認**：以原 `operationId` 查收據；「重新送出同一操作」不會重複修改。
@@ -478,3 +483,6 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-02 | ChatGPT → 負責人 → Claude Code | PR #12 第 4 輪複驗（Reviewed Head `39d2685`）：CONDITIONAL APPROVAL；REV-036-R3-C1／C2 CLOSED；新發現 REV-036-R4-C3（同月份多日期的重新讀取，只影響尚未啟用的國定假日批次匯入） |
 | 2026-12-02 | 負責人 → Claude Code | REV-036-R4-C3 延後併入 DATA-HOL-115（第 9 點，未修正、未關閉）；先文件收尾，合併另行授權 |
 | 2026-12-02 | Claude Code | 文件收尾（只改文件）：HANDOFF 的 M4 狀態、REV-011／REV-012 PASS、DATA-HOL-115 第 9 點、M5 注意事項；`docs/reviews/PR12-review-4.md`；等待負責人合併授權 |
+| 2026-12-02 | ChatGPT → 負責人 → Claude Code | PR #12 最終核准：Final Reviewed Head `39d2685` APPROVED（現行啟用功能）；負責人授權條件式合併；REV-039、REV-036-R4-C3 DEFERRED（DATA-HOL-115） |
+| 2026-12-02 | Claude Code → 負責人 | 合併前 Gate：遠端 Head 已是 `b7f58ef`（`39d2685`＋只改文件的收尾 commit），依指令停止並回報；負責人確認後重新授權 `b7f58ef` |
+| 2026-12-02 | Claude Code | 以 merge commit 合併 PR #12＝`7c6012f`（`sha` 鎖定 `b7f58ef`，未繞過 ruleset）；`main` push CI run 46795663006 三個 job 通過；正式建置不含注入、國定假日 `verified: false`；文件收尾（`claude/m4-closeout`）與 M5 開工前置 |
