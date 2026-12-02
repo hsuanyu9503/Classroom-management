@@ -130,7 +130,8 @@ describe('Spark 讀寫次數（前置文件 §13）：Emulator 實測 30 人匯�
     });
     const r = await seq.run();
     assert.equal(r.done, true);
-    const batchReads = (reads.rosterBatch ?? 0);
+    // PR #15 第 1 輪：每批讀取中的學號查詢與同名查詢另外計量（rosterBatch.numbers／.names），合計＝每批讀取
+    const batchReads = (reads.rosterBatch ?? 0) + (reads['rosterBatch.numbers'] ?? 0) + (reads['rosterBatch.names'] ?? 0);
 
     // 3. 完成後重新讀取完整名冊
     const before3 = reads.roster ?? 0;

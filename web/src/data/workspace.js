@@ -105,6 +105,8 @@ export const findStudentsByNumber = (db, w, numbers, { hooks } = {}) => guarded(
  *   named: { studentId: string, seatNo: number, status: string, displayName: string }[] }}
  */
 export const readRosterForBatch = (db, w, c, numbers, names = [], { hooks } = {}) => guarded('rosterBatch', hooks, async (m) => {
+  // 計量（只在測試）：學號查詢與同名查詢另外分類，合計＝這一批的讀取
+  const sub = (k) => (m && typeof hooks?.countReads === 'function' ? (n) => hooks.countReads(`rosterBatch.${k}`, n) : null);
   const meta = await one(db, rosterPath(w, c), m);
   const nameList = [...new Set(names.filter((x) => typeof x === 'string' && x))];
   // 有姓名要比對時讀本班全部在籍（含停用：停用的同名學生也是候選人）；否則只讀在籍中的
@@ -112,8 +114,8 @@ export const readRosterForBatch = (db, w, c, numbers, names = [], { hooks } = {}
     ? query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c))
     : query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c), where('status', '==', 'active')), m);
   const list = numbers.filter((x) => typeof x === 'string' && x);
-  const owners = list.length ? await byValues(db, w, 'students', 'studentNumber', list, m) : [];
-  const sameName = nameList.length ? await byValues(db, w, 'students', 'displayName', nameList, m) : [];
+  const owners = list.length ? await byValues(db, w, 'students', 'studentNumber', list, sub('numbers')) : [];
+  const sameName = nameList.length ? await byValues(db, w, 'students', 'displayName', nameList, sub('names')) : [];
   const nameOf = new Map(sameName.map((x) => [x.studentId, x.displayName]));
   return {
     version: meta?.version ?? 0,
