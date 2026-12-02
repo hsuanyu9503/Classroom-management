@@ -132,3 +132,17 @@ describe('前置文件 §12：名冊重新讀取的目標', () => {
     assert.deepEqual(targetsOf(d)[0].keys, [`roster:${w}:c1`]);
   });
 });
+
+describe('Excel（D-58：read-excel-file；D-62：學號以文字讀取）', async () => {
+  const { readSheet } = await import('read-excel-file/node');
+  const { readXlsxTable } = await import('../../web/src/data/roster-excel.js');
+  const { buildXlsx } = await import('../support/xlsx.js');
+  it('文字儲存格的學號保留開頭的 0；數字儲存格以原始文字讀取（不轉成數字）；空白儲存格＝空字串', async () => {
+    const buf = buildXlsx([['座號', '姓名', '學號'], [{ n: '1' }, '王小明（虛構）', '0012345'], [{ n: '2' }, '李小華（虛構）', { n: '12346' }], [{ n: '3' }, '陳小美（虛構）', null]]);
+    const table = await readXlsxTable(buf, readSheet);
+    assert.deepEqual(table.slice(0, 3), [['座號', '姓名', '學號'], ['1', '王小明（虛構）', '0012345'], ['2', '李小華（虛構）', '12346']]);
+    const r = toRosterRows(table, detectColumns(table));
+    assert.deepEqual(r.rows.map((x) => [x.seatNo, x.studentNumber]), [[1, '0012345'], [2, '12346'], [3, null]]);
+    assert.deepEqual(r.warnings, [{ code: 'NUMBER_LENGTH_VARIES', lengths: [5, 7] }]); // 數字格式的學號可能少了開頭的 0：提醒
+  });
+});
