@@ -399,6 +399,10 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
   - 沒有學號的列：每批送出前以最新名冊重新找候選人（`studentId|status|seatNo`），與確認時不同＝衝突 `IDENTITY_CHANGED`（REV-045）。
   - 名冊依序送出（`stopOnFailure: true`，負責人方案 A）：第一個未完成的批次停住後面所有批次；老師可「結束這次匯入」（`sequence.abandon()`：只把從未凍結的步驟標為 `cancelled`，有結果不明的步驟時不允許；整體狀態 `cancelled` 不是完成、不阻擋新的操作）。M4 的序列不受影響（REV-046）。
   - 尚未送出的步驟以 `permission-denied`／`unauthenticated` 失敗＝重新確認帳號（REV-047）。
+- **PR #15 第 2 輪**（`docs/reviews/PR15-review-2.md`）：
+  - **讀取邊界**（REV-044-R2）：`ctx.read` 在 fn 開始前再檢查來源；fn 取得 `alive()`；`readRosterForBatch` 在每一段查詢開始前檢查，失效＝`SESSION_CLOSED`，不發出後面的查詢。
+  - **姓名**（D-65）：儲存與顯示＝原始文字（只去除前後空白）；比對＝`data/names.js normalizeNameForMatch`（NFC、全形 ASCII→半形、全形空白→半形空白、去除前後空白；不做 NFKC、簡繁、模糊比對，不移除內部空白或標點）。每批送出前，有沒有學號的列時讀本班未結束在籍（含停用）的學生資料（依 studentId），在記憶體中比對；在籍缺學生資料＝fail closed。只限本班，不新增欄位或索引。
+  - **決定**（REV-045-R2）：老師的「同一人／不同人」以 `bindDecision` 綁定預覽時的候選人簽章（既有學生 `student:studentId|status|seatNo`、同一份來源中的列 `row:來源列索引`）；候選人改變＝決定失效、須重新確認。送出時的 `identity` 以實際 studentId（來源列對應到計畫中的 studentId）在每批送出前重新檢查。
 - **學號唯一**（D-62）：Rules 無法跨文件比對；以預覽時與每批送出前的伺服器讀取檢查。同學號＝同一位學生，不重複建立；已在其他班或已停用＝列出、不新增（恢復在籍屬 W1-B，D-64）。
 - **重新讀取的目標**（前置文件 §12）：名冊命令的目標是該班的**完整名冊**讀取（`roster:{w}:{c}`）；一個匯入序列的所有批次都在同一班＝一個目標；只讀到單一學生、單一在籍、其他班或其他空間都不算（`ui/reread-targets.js`）。
 - **學號的顯示**（D-63）：只在名冊與匯入畫面。

@@ -15,7 +15,7 @@
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - **M4 班級、課表與日曆**（PR #12，L3）：**已合併**，merge commit `7c6012f`（2026-12-02；Final Reviewed Head `39d2685`，ChatGPT 四輪 L3 獨立審查 → APPROVED（現行啟用功能）；合併的 Head `b7f58ef`＝`39d2685`＋只改文件的收尾 commit，負責人確認後重新授權；`main` push CI run 46795663006 三個 job 通過）。紀錄：`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`、`PR12-final.md`。負責人決策 D-53～D-56（§3.1）。**延後**：REV-039 與 REV-036-R4-C3 併入 DATA-HOL-115（DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE，未修正、未關閉）；國定假日批次匯入維持停用，老師逐日加入例外日。
-- **M5 名冊與匯入**（PR #15，`claude/m5-roster`，L3，D-57）：第 1 輪獨立審查（Reviewed Head `43ceff9`）REQUEST CHANGES；REV-044～REV-050 已修正，**待第 2 輪複驗**，合併未授權。紀錄：`docs/reviews/PR15-review-1.md`。負責人決策（2026-12-02）：REV-046 方案 A（名冊保守停止）、REV-048 方案 A（Excel 數字學號須明確確認，不補零）、REV-050 方案 A（維持 D-62；跨班同時寫入的學號重複＝**RESIDUAL RISK — OWNER ACCEPTED**，既有的學號重複須偵測並擋下）。決策依 D-57～D-64；新增套件 `read-excel-file` 9.3.17（MIT）。
+- **M5 名冊與匯入**（PR #15，`claude/m5-roster`，L3，D-57）：第 1 輪獨立審查（Reviewed Head `43ceff9`）REQUEST CHANGES；第 2 輪複驗（Reviewed Head `616df21`）REQUEST CHANGES：REV-046、047、048 CLOSED，REV-050 ACCEPTED；REV-044-R2、REV-045-R2 與姓名比對方案 B（D-65）已修正，**待第 3 輪複驗**，合併未授權。紀錄：`docs/reviews/PR15-review-1.md`、`PR15-review-2.md`。負責人決策（2026-12-02）：REV-046 方案 A（名冊保守停止）、REV-048 方案 A（Excel 數字學號須明確確認，不補零）、REV-050 方案 A（維持 D-62；跨班同時寫入的學號重複＝**RESIDUAL RISK — OWNER ACCEPTED**，既有的學號重複須偵測並擋下）。決策依 D-57～D-64；新增套件 `read-excel-file` 9.3.17（MIT）。
 - 下一步：M5 審查與合併 → M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
@@ -99,6 +99,7 @@
 | D-62 | **學號格式**（G-6）：1–20 字英數字，一律以**文字**讀取（Excel 數字儲存格須保留開頭的 0）；同一份來源中學號長度不一致時在預覽提醒；同一空間內同學號＝同一位學生；唯一性以送出前的伺服器讀取檢查（Rules 無法跨文件比對） | M5 前置 §5、§6 |
 | D-63 | **學號只顯示在名冊與匯入畫面**（G-7），不顯示在點名、作業畫面 | M5 前置 §14 |
 | D-64 | **停用學生的恢復**（G-8）：W1-A 不提供；**W1-B 開工前必須提供「恢復在籍」**（沿用原 `studentId`，讓作業與點名紀錄不斷開），列入 W1-B 開工 Gate | HANDOFF §4 |
+| D-65 | **姓名比對方案 B**（2026-12-02，PR #15 第 2 輪）：統一姓名比對規則，保留原始姓名文字。所有入口只去除前後空白後儲存（不半形化、不寫入比對結果、不改寫既有姓名）；同名比對以 `normalizeNameForMatch`（NFC、全形 ASCII→半形、全形空白→半形空白、去除前後空白；不做 NFKC、簡繁、模糊比對、不移除內部空白或標點）；比對相同只是候選，仍由老師選擇（D-44）；每批送出前讀本班未結束在籍的學生資料在記憶體中比對 | `docs/reviews/PR15-review-2.md`、ARCHITECTURE §6.5 |
 
 審查暫用編號對照（PR #6）：C-1＝D-45、C-2＝D-46、C-3＝D-47、C-4＝D-48、C-5＝D-49、C-6＝D-50、C-7＝D-51、R-01＝D-52。
 | D-10 | **部署模式 A、B 都支援，外校優先 B**：負責人與同校同事共用負責人的專案（A）；外校朋友各自建立 Firebase 專案自架（B） | ARCHITECTURE §10 |
@@ -268,6 +269,20 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **Rules 是唯一防線**：沒有伺服器程式可以補救，Rules 測試的完整度直接決定安全性。
 
 ## 7. 測試結果
+
+### M5 第 2 輪複驗修正（PR #15，REV-044-R2、REV-045-R2、D-65，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 361/361（新增 `review-pr15-r2.test.js` 19 項；6 項改以 `bindDecision` 綁定決定、1 項姓名改為原始文字） |
+| Rules | `npm run test:rules` | 已通過 370/370（Rules 未修改） |
+| 資料層 | `npm run test:data` | 已通過 73/73（新增 `review-pr15-r2.test.js` 5 項、`measure-30-r2.test.js` 6 項） |
+| E2E | `npm run test:e2e` | 已通過 165/165（新增 `review-pr15-r2.spec.js` 11 項） |
+| E2E 重複 | review-pr15-r1／r1b／r2、m5、m4、review-pr12-r2／r3、isolation，`--repeat-each 5` | 已通過 375/375 |
+| 反例（修正前） | 最終版測試檔在 `8270677`（＝`616df21`＋測試） | 單元 17 失敗／2 通過、資料層 3 失敗／2 通過、E2E 6 失敗／4 通過 |
+| MEASURE-30-R2 | `measure-30-r2.test.js` | 寫入 100 不變；用戶端讀取：有學號 209、沒有學號空班 312（R1 208）、已有 30 人 910（R1 566）、混合 919、停用 10 人 910、來源中同名 312；只算匯入每日約 4,380／3,360／1,410 人 |
+| 截圖 | `docs/screenshots/m5-r2/`、`m5-r1/`（重新產生） | 決定失效四種尺寸；預覽的「null」字樣修正 |
+| lint、建置、安全檢查 | 同上 | 已通過 |
 
 ### M5 第 1 輪審查修正（PR #15，REV-044～REV-050，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
 
@@ -533,3 +548,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-02 | Claude Code | M5 實作（`claude/m5-roster`）：學號（Rules、命令、測試）、來源解析、D-44 比對、每批伺服器檢查、名冊頁與匯入、E2E、30 人讀寫實測、截圖；ARCHITECTURE §6.5；建立 PR，等待 L3 獨立審查 |
 | 2026-12-02 | ChatGPT → 負責人 → Claude | PR #15 第 1 輪 L3 審查 REQUEST CHANGES（REV-044～REV-050）；負責人決策 REV-046／048／050 皆方案 A（REV-050 競態 OWNER ACCEPTED） |
 | 2026-12-02 | Claude | PR #15 第 1 輪修正：先提交反例（`d9b4a54`），分四組修正；`docs/reviews/PR15-review-1.md` 逐項回覆；待第 2 輪複驗 |
+| 2026-12-02 | ChatGPT → 負責人 → Claude | PR #15 第 2 輪複驗 REQUEST CHANGES（REV-044-R2、REV-045-R2）；REV-046／047／048 CLOSED、REV-050 ACCEPTED；負責人決定姓名比對方案 B（D-65） |
+| 2026-12-02 | Claude | PR #15 第 2 輪修正：反例 `8270677`；REV-044-R2、D-65、REV-045-R2；預覽的「null」字樣；`docs/reviews/PR15-review-2.md`；待第 3 輪複驗 |
