@@ -361,7 +361,7 @@ export function createRosterPages(x) {
       },
     }, `確認匯入 ${plan.items.length} 人`);
     if (blocked) confirm.dataset.blocked = '1';
-    form.append(
+    form.append(...[
       h('h2', { className: 'section-title' }, '3. 預覽與確認'),
       h('p', { 'data-testid': 'import-summary', role: 'status' },
         `新增 ${plan.items.length} 人｜不新增 ${plan.duplicates.length} 人｜需要選擇 ${plan.pending.length} 列｜錯誤 ${new Set(plan.errors.map((e) => e.index)).size} 列`),
@@ -372,7 +372,9 @@ export function createRosterPages(x) {
         h('thead', {}, h('tr', {}, ...['來源列', '座號', '姓名', '學號', '結果'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, ...lines))),
       blocked ? h('p', { className: 'notice', 'data-testid': 'import-blocked' }, blocked) : null,
-      h('div', { className: 'actions' }, confirm, h('button', { type: 'button', className: 'btn', onClick: () => { imp = { ...cur, stage: 'map', token: ++impN }; bump(); } }, '回到欄位對應')));
+      h('div', { className: 'actions' }, confirm, h('button', { type: 'button', className: 'btn', onClick: () => { imp = { ...cur, stage: 'map', token: ++impN }; bump(); } }, '回到欄位對應'))]
+      // DOM 的 append 會把 null 變成文字「null」：只加入實際的節點（PR #15 第 2 輪）
+      .filter((x) => x !== null && x !== undefined));
     if (blocked) confirm.disabled = true;
     return form;
   }
