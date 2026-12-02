@@ -2,41 +2,9 @@
 // 全部經畫面操作；帳號與學生為虛構（example.test）。核對 DOM、伺服器文件、I/O 次數與收據。
 import { expect, test } from '@playwright/test';
 import { adminDb, arm, setAllowlist } from './helpers.js';
-import { card, createClass, done, newTeacher, settled } from './m4-helpers.js';
+import { card, done, newTeacher, settled } from './m4-helpers.js';
 import { buildXlsx } from '../support/xlsx.js';
-
-const io = (page) => page.evaluate(() => window.__cmTest.ioCount());
-
-/** 新老師＋一個班；回傳空間、班級 ID 與名冊網址 */
-async function teacherWithClass(page, label, name = '701（虛構）') {
-  const t = await newTeacher(page, label);
-  await createClass(page, { name });
-  const snap = await adminDb.collection(`workspaces/${t.w}/classes`).get();
-  const c = snap.docs.find((d) => d.data().name === name).id;
-  return { ...t, c, roster: `/#/classes/${t.w}/${c}/roster`, importUrl: `/#/classes/${t.w}/${c}/roster/import` };
-}
-const students = async (w) => (await adminDb.collection(`workspaces/${w}/students`).get()).docs.map((d) => d.data());
-const enrollments = async (w, c) => (await adminDb.collection(`workspaces/${w}/enrollments`).where('classId', '==', c).get()).docs.map((d) => d.data());
-const rosterVersion = async (w, c) => (await adminDb.doc(`workspaces/${w}/classes/${c}/meta/roster`).get()).data()?.version ?? 0;
-
-async function pasteImport(page, url, text) {
-  await page.goto(url);
-  await settled(page);
-  await page.getByLabel(/或貼上名冊/).fill(text);
-  await page.getByTestId('import-read-paste').click();
-  await expect(page.getByTestId('import-mapping')).toBeVisible();
-  await page.getByTestId('import-preview').click();
-  await expect(page.getByTestId('import-preview-form')).toBeVisible();
-}
-async function uploadImport(page, url, name, buffer, mimeType = 'text/csv') {
-  await page.goto(url);
-  await settled(page);
-  await page.getByLabel('名冊檔案（.xlsx、.csv）').setInputFiles({ name, mimeType, buffer });
-  await page.getByTestId('import-read-file').click();
-  await expect(page.getByTestId('import-mapping')).toBeVisible();
-}
-const lines = (n, from = 1, num = (i) => `S${String(i).padStart(5, '0')}`) =>
-  Array.from({ length: n }, (_, i) => `${from + i}\t虛構學生${from + i}\t${num(from + i)}`).join('\n');
+import { io, teacherWithClass, students, enrollments, rosterVersion, pasteImport, uploadImport, lines, otherDevice } from './m5-helpers.js';
 
 test.describe('SPEC §5 第 5 項：三種來源、預覽、重新匯入', () => {
   test('貼上：預覽 → 確認 → 名冊與來源一致；重新匯入相同內容＝全部「已在名冊」、不能送出、不產生重複學生', async ({ page }) => {
@@ -63,17 +31,6 @@ test.describe('SPEC §5 第 5 項：三種來源、預覽、重新匯入', () =>
     expect((await students(t.w)).length).toBe(6);
   });
 });
-
-/** 以管理身分直接加入一位在籍學生（模擬其他裝置），名冊版本 +1 */
-async function otherDevice(w, c, seatNo, name = '其他裝置（虛構）') {
-  const sid = `S-other-${seatNo}-${Date.now()}`;
-  const eid = `E-other-${seatNo}-${Date.now()}`;
-  await adminDb.doc(`workspaces/${w}/students/${sid}`).set({ studentId: sid, workspaceId: w, displayName: name, studentNumber: null, status: 'active', createdAt: new Date(), createdBy: 'x', version: 1, lastOperationId: 'x', updatedAt: new Date(), updatedBy: 'x' });
-  await adminDb.doc(`workspaces/${w}/enrollments/${eid}`).set({ enrollmentId: eid, workspaceId: w, classId: c, studentId: sid, seatNo, status: 'active', validFrom: new Date(), validToExclusive: null, version: 1, createdBy: 'x', lastOperationId: 'x', updatedAt: new Date(), updatedBy: 'x' });
-  const ref = adminDb.doc(`workspaces/${w}/classes/${c}/meta/roster`);
-  const cur = (await ref.get()).data();
-  await ref.set({ workspaceId: w, classId: c, version: (cur?.version ?? 0) + 1, lastOperationId: 'x', updatedAt: new Date(), updatedBy: 'x' });
-}
 
 test.describe('SPEC §5 第 5 項：CSV（UTF-8、Big5）與 Excel', () => {
   test('Big5 的 CSV：顯示採用的編碼；空白姓名與重複座號列出錯誤、不能送出；改正後的 UTF-8 CSV（欄位順序不同）可以匯入', async ({ page }) => {
