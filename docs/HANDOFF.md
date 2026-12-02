@@ -1,6 +1,6 @@
 # HANDOFF｜目前狀態、待決事項與開發順序
 
-> 最近更新：2026-12-01　｜　這是最新狀態快照，不是聊天紀錄。每次交付後更新。
+> 最近更新：2026-12-02　｜　這是最新狀態快照，不是聊天紀錄。每次交付後更新。
 
 ## 1. 目前狀態
 
@@ -15,7 +15,7 @@
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - **M4 班級、課表與日曆**（PR #12，L3）：**已合併**，merge commit `7c6012f`（2026-12-02；Final Reviewed Head `39d2685`，ChatGPT 四輪 L3 獨立審查 → APPROVED（現行啟用功能）；合併的 Head `b7f58ef`＝`39d2685`＋只改文件的收尾 commit，負責人確認後重新授權；`main` push CI run 46795663006 三個 job 通過）。紀錄：`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`、`PR12-final.md`。負責人決策 D-53～D-56（§3.1）。**延後**：REV-039 與 REV-036-R4-C3 併入 DATA-HOL-115（DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE，未修正、未關閉）；國定假日批次匯入維持停用，老師逐日加入例外日。
-- **M5 名冊與匯入**（`claude/m5-roster`，L3，D-57）：實作與測試完成，PR 待獨立深度審查（§4.1 REV-010、REV-020；§7）。決策依 D-57～D-64；新增套件 `read-excel-file` 9.3.17（MIT）。
+- **M5 名冊與匯入**（PR #15，`claude/m5-roster`，L3，D-57）：第 1 輪獨立審查（Reviewed Head `43ceff9`）REQUEST CHANGES；REV-044～REV-050 已修正，**待第 2 輪複驗**，合併未授權。紀錄：`docs/reviews/PR15-review-1.md`。負責人決策（2026-12-02）：REV-046 方案 A（名冊保守停止）、REV-048 方案 A（Excel 數字學號須明確確認，不補零）、REV-050 方案 A（維持 D-62；跨班同時寫入的學號重複＝**RESIDUAL RISK — OWNER ACCEPTED**，既有的學號重複須偵測並擋下）。決策依 D-57～D-64；新增套件 `read-excel-file` 9.3.17（MIT）。
 - 下一步：M5 審查與合併 → M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
@@ -269,6 +269,21 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 
 ## 7. 測試結果
 
+### M5 第 1 輪審查修正（PR #15，REV-044～REV-050，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 342/342（新增 `review-pr15-r1.test.js` 26 項；預期變更見 `docs/reviews/PR15-review-1.md`） |
+| Rules | `npm run test:rules` | 已通過 370/370（Rules 未修改） |
+| 資料層 | `npm run test:data` | 已通過 62/62（新增 `measure-30-r1.test.js` 3 項；M2 的 freeze 讀取改用 `readRosterForBatch`） |
+| E2E | `npm run test:e2e` | 已通過 155/155（新增 `review-pr15-r1.spec.js` 10 項、`review-pr15-r1b.spec.js` 14 項；`m5.spec.js` 4 項依 REV-045～048 更新預期） |
+| E2E 重複 | review-pr15-r1／r1b、m5、m4、review-pr12-r2／r3，`--repeat-each 5` | 已通過 310/310（M4 P4 沒有退步） |
+| 反例（修正前） | 最終版測試檔在 `d9b4a54`（＝`43ceff9`＋測試支援） | 單元 22 失敗／4 通過、E2E 15 失敗／9 通過（通過的都是回歸覆蓋） |
+| MEASURE-30-R1 | `measure-30-r1.test.js` | 寫入 100 份不變；用戶端讀取：有學號 209→209、沒有學號 200→208、班上已有 30 人且沒有學號 558→566（每批多一次同名查詢）；Rules 上限 132；只算匯入每日約 4,380／4,410／2,130 人 |
+| 四種尺寸截圖 | `docs/screenshots/m5-r1/` | 24 張（數字學號警告、學號屬於多位學生、依序停止、結束確認、已結束、名冊已變更）；無水平溢出 |
+| lint、建置、安全檢查 | `lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
+| 真正的 Excel 檔 | — | **只經人工檢視**（樣本為程式產生的 OOXML） |
+
 ### M5（`claude/m5-roster`，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
 
 | 項目 | 命令 | 結果 |
@@ -516,3 +531,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-02 | Claude Code | 以 merge commit 合併 PR #12＝`7c6012f`（`sha` 鎖定 `b7f58ef`，未繞過 ruleset）；`main` push CI run 46795663006 三個 job 通過；正式建置不含注入、國定假日 `verified: false`；文件收尾（`claude/m4-closeout`）與 M5 開工前置 |
 | 2026-12-02 | 負責人 → Claude | M5 前置 §16 G-1～G-8 全部依 Claude 意見：D-57～D-64（L3、read-excel-file、UTF-8＋Big5、2 MB／200 人、學號以文字讀取、停用恢復列入 W1-B Gate） |
 | 2026-12-02 | Claude Code | M5 實作（`claude/m5-roster`）：學號（Rules、命令、測試）、來源解析、D-44 比對、每批伺服器檢查、名冊頁與匯入、E2E、30 人讀寫實測、截圖；ARCHITECTURE §6.5；建立 PR，等待 L3 獨立審查 |
+| 2026-12-02 | ChatGPT → 負責人 → Claude | PR #15 第 1 輪 L3 審查 REQUEST CHANGES（REV-044～REV-050）；負責人決策 REV-046／048／050 皆方案 A（REV-050 競態 OWNER ACCEPTED） |
+| 2026-12-02 | Claude | PR #15 第 1 輪修正：先提交反例（`d9b4a54`），分四組修正；`docs/reviews/PR15-review-1.md` 逐項回覆；待第 2 輪複驗 |
