@@ -22,9 +22,11 @@ export function parseRoute(hash) {
     try { return decodeURIComponent(p); } catch { return '\u0000'; }
   });
   if (parts[0] === 'classes' && parts.length === 2 && parts[1] === 'new') return { name: 'class-new' };
-  if (parts[0] === 'classes' && (parts.length === 3 || (parts.length === 4 && parts[3] === 'settings'))) {
+  if (parts[0] === 'classes' && (parts.length === 3 || (parts.length === 4 && ['settings', 'roster'].includes(parts[3]))
+    || (parts.length === 5 && parts[3] === 'roster' && parts[4] === 'import'))) {
     // 不合法的 ID 也走班級頁，顯示與「沒有權限」相同的無法存取（SPEC §5 第 12 項）
-    return { name: parts.length === 4 ? 'class-settings' : 'class', workspaceId: parts[1], classId: parts[2], valid: ID.test(parts[1]) && ID.test(parts[2]) };
+    const name = parts.length === 3 ? 'class' : parts[3] === 'settings' ? 'class-settings' : parts.length === 5 ? 'roster-import' : 'roster';
+    return { name, workspaceId: parts[1], classId: parts[2], valid: ID.test(parts[1]) && ID.test(parts[2]) };
   }
   if (parts[0] === 'timetable' && parts.length <= 2) return parts[1] ? { name: 'timetable', termId: parts[1] } : { name: 'timetable' };
   if (parts[0] === 'changes' && parts.length <= 2) return parts[1] ? { name: 'changes', date: parts[1] } : { name: 'changes' };
@@ -164,7 +166,7 @@ export function mountApp({ session, win = window, afterReload = false, today = (
     let switcher = null;
     const classList = st.phase === Phase.READY ? pages?.classList() : null;
     if (classList?.length) {
-      const current = (ui.route.name === 'class' || ui.route.name === 'class-settings') && ui.route.workspaceId === st.workspaceId ? ui.route.classId : '';
+      const current = ['class', 'class-settings', 'roster', 'roster-import'].includes(ui.route.name) && ui.route.workspaceId === st.workspaceId ? ui.route.classId : '';
       switcher = h('label', { className: 'class-switch' }, '目前班級',
         h('select', {
           onChange: (e) => { win.location.hash = e.target.value ? classHref(st.workspaceId, e.target.value) : '#/'; },
