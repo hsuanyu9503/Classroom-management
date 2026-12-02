@@ -88,17 +88,19 @@ export function holdSubmit() {
   };
 }
 
-/** 指定種類的讀取暫停，直到 release()（測試「讀取完成時重建畫面，已填的內容不消失」） */
-export function holdRead({ only } = {}) {
+/**
+ * 指定種類的讀取暫停，直到 release()。
+ * after: false＝送出讀取前暫停（測試「讀取完成時重建畫面」）；
+ * after: true＝伺服器已回應、結果延後交給畫面（測試「讀取回來時已換帳號」REV-033）。
+ */
+export function holdRead({ only, after = false } = {}) {
   let release;
   const gate = new Promise((r) => { release = r; });
   let used = false;
-  return {
-    release: () => release(),
-    beforeRead(kind) {
-      if (used || (only && kind !== only)) return undefined;
-      used = true;
-      return gate;
-    },
+  const hold = (kind) => {
+    if (used || (only && kind !== only)) return undefined;
+    used = true;
+    return gate;
   };
+  return { release: () => release(), reached: () => used, ...(after ? { afterRead: hold } : { beforeRead: hold }) };
 }

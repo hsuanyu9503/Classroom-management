@@ -1,86 +1,8 @@
 // M4：SPEC §5 第 3、4、6、7 項；HANDOFF §4.1 REV-011（課表與調課的解析）、REV-012（多格課表的逐筆受控寫入）。
 // 全部經畫面操作；每個測試各自一個新的白名單帳號（虛構，example.test）。「今天」以測試建置的 setToday 指定。
 import { expect, test } from '@playwright/test';
-import { SEED, adminDb, arm, freshAccount, gotoApp, principalByEmail, signIn, signInReady } from './helpers.js';
-
-const card = (page) => page.locator('.result-card').first();
-async function done(page) {
-  await expect(card(page)).toHaveAttribute('data-status', 'completed');
-  await card(page).getByRole('button', { name: '關閉' }).click();
-}
-
-async function newTeacher(page, label) {
-  const acct = await freshAccount(label);
-  await gotoApp(page);
-  await signIn(page, acct);
-  await expect(page.getByTestId('activated')).toBeVisible();
-  await done(page); // 建立個人空間的結果元件
-  const [p] = await principalByEmail(acct.email);
-  return { acct, uid: p.id, w: `ws_${p.id}` };
-}
-
-/** 等待頁面的讀取都結束（不在讀取中才開始操作） */
-async function settled(page) {
-  await expect(page.locator('main [role=status]').filter({ hasText: '載入中' })).toHaveCount(0);
-}
-
-async function createClass(page, { name, role = '導師班', subject = '' }) {
-  await page.goto('/#/classes/new');
-  await settled(page);
-  const f = page.getByTestId('class-form');
-  await f.getByLabel('班級名稱').fill(name);
-  await f.getByLabel('學期').fill('115-1');
-  await f.getByLabel(role).check();
-  await f.getByLabel('科目').fill(subject);
-  await f.getByRole('button', { name: '確認建立' }).click();
-  await done(page);
-}
-
-async function setTerm(page, termId = '115-1', start = '2026-08-30', end = '2027-01-21', label = '115 上學期') {
-  await page.goto('/#/settings');
-  await settled(page);
-  const f = page.getByTestId('term-form');
-  await f.getByLabel('學期代碼').fill(termId);
-  await f.getByLabel('開始日').fill(start);
-  await f.getByLabel('結束日（不含這一天）').fill(end);
-  await f.getByLabel('名稱').fill(label);
-  await f.getByRole('button', { name: '儲存學期' }).click();
-  await done(page);
-}
-
-/** cells：[{ key: '1-1', className, subject }]；className 為 null＝清空 */
-async function setCells(page, cells, termId = '115-1') {
-  await page.goto(`/#/timetable/${termId}`);
-  await settled(page);
-  const f = page.getByTestId('timetable-form');
-  for (const c of cells) {
-    await f.locator(`select[data-slot="${c.key}"]`).selectOption(c.className ? { label: c.className } : '');
-    await f.locator(`input[data-subject="${c.key}"]`).fill(c.subject ?? '');
-  }
-  await f.getByTestId('timetable-submit').click();
-}
-
-async function addDay(page, { date, type = '假日', makeup, label }) {
-  await page.goto(`/#/settings/${date.slice(0, 7)}`);
-  await settled(page);
-  const f = page.getByTestId('day-form');
-  await f.getByLabel('日期').fill(date);
-  await f.getByLabel('類型').selectOption({ label: type });
-  if (makeup) await f.getByLabel('補課日比照').selectOption({ label: `比照星期${makeup}` });
-  await f.getByLabel('名稱').fill(label);
-  await f.getByRole('button', { name: '儲存這一天' }).click();
-  await done(page);
-}
-
-async function todayAt(page, date) {
-  await page.evaluate((d) => window.__cmTest.setToday(d), date);
-  await page.goto('/#/timetable');
-  await page.goto('/#/');
-  const t = page.getByTestId('today');
-  await expect(t).toContainText(date);
-  await expect(t.getByTestId('day-result')).toBeVisible();
-  return t;
-}
+import { SEED, adminDb, arm, gotoApp, signIn, signInReady } from './helpers.js';
+import { card, done, newTeacher, createClass, setTerm, setCells, addDay, todayAt } from './m4-helpers.js';
 
 test.describe('SPEC §5 第 3 項：平台管理者', () => {
   test('新增白名單 → 對方可以登入；撤銷 → 對方下一次讀寫被拒（A3）；讀寫其他老師的班級一律被拒；自己的空間可以建班（D-39）', async ({ browser, page }) => {

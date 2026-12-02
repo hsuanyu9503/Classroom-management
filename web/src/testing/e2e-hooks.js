@@ -50,7 +50,7 @@ export function installTestHooks(config) {
     const hooks = {};
     for (const f of list) {
       for (const [name, fn] of Object.entries(f)) {
-        if (typeof fn !== 'function' || name === 'release') continue;
+        if (typeof fn !== 'function' || name === 'release' || name === 'reached') continue;
         const prev = hooks[name];
         hooks[name] = prev ? async (...a) => { await prev(...a); return fn(...a); } : fn;
       }
@@ -72,6 +72,8 @@ export function installTestHooks(config) {
       armed[kind].push(f);
       return typeof f.release === 'function' ? { release: () => f.release() } : {};
     },
+    /** 讀取的暫停已經生效（讀取已送出；after＝伺服器已回應） */
+    readHoldReached: () => armed.read.some((f) => typeof f.reached === 'function' && f.reached()),
     // e2e 透過 page.evaluate 呼叫 release：保存最後一個 hold
     releaseAll() {
       for (const f of [...armed.submit, ...armed.query, ...armed.read]) if (typeof f.release === 'function') f.release();

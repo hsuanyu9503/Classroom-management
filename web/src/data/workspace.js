@@ -1,6 +1,6 @@
 // M4 的頁面讀取：自己空間的班級、節次、學期、日曆、課表、調課；平台管理者的使用者名單。
 // 一律向伺服器讀取（REV-014），讀到快取或本機待寫入＝讀取失敗；讀取失敗丟出 ReadError（見 account.js）。
-// hooks.beforeRead(kind)：測試注入點，只由測試建置傳入。
+// hooks.beforeRead(kind)、hooks.afterRead(kind)：測試注入點，只由測試建置傳入（afterRead＝伺服器已回應、結果延後交給畫面）。
 import { collection, doc, getDocFromServer, getDocsFromServer, query, where } from 'firebase/firestore';
 import { DataError, DataErrorCode } from './errors.js';
 import { ReadError, ReadFailure } from './account.js';
@@ -10,7 +10,9 @@ import { serverSnapshotData } from './submit.js';
 async function guarded(kind, hooks, fn) {
   try {
     if (hooks?.beforeRead) await hooks.beforeRead(kind);
-    return await fn();
+    const value = await fn();
+    if (hooks?.afterRead) await hooks.afterRead(kind);
+    return value;
   } catch (err) {
     throw err instanceof ReadError ? err : new ReadError(err);
   }
