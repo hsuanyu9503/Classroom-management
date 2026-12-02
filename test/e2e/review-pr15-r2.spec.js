@@ -51,7 +51,7 @@ test.describe('姓名比對方案 B：所有入口一致辨識、保留原始姓
   test('匯入保留來源的姓名文字（全形括號、全形英文字母）', async ({ page }) => {
     const t = await teacherWithClass(page, 'r2nma');
     await importPaste(page, t, '1\t測試丙（虛構）\n2\tＡ同學（虛構）');
-    expect(await names(t.w)).toEqual(['Ａ同學（虛構）', '測試丙（虛構）']);
+    expect(await names(t.w)).toEqual(['測試丙（虛構）', 'Ａ同學（虛構）']);
   });
 
   test('手動新增「測試王（虛構）」→ 貼上「測試王(虛構)」：列為同名候選，需要選擇', async ({ page }) => {

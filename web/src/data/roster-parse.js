@@ -172,7 +172,8 @@ export function toRosterRows(table, mapping, { numericCells = [] } = {}) {
     rows.push({
       rowNo: i + 1,
       seatNo: parseSeat(r[mapping.seat]),
-      displayName: norm(r[mapping.name]),
+      // 姓名保留來源的原始文字，只去除前後空白（D-65：比對另外以 normalizeNameForMatch 處理，不改寫儲存的姓名）
+      displayName: String(r[mapping.name] ?? '').trim(),
       studentNumber,
     });
   });

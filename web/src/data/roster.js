@@ -7,6 +7,7 @@
 import { MAX_ROSTER_BATCH, newOperationId, rosterAdd } from './commands.js';
 import { DataError, DataErrorCode, SubmitStatus } from './errors.js';
 import { immutableCopy } from './values.js';
+import { normalizeNameForMatch } from './names.js';
 
 const invalid = (message) => new DataError(DataErrorCode.INVALID_COMMAND, message);
 const SOURCES = ['import', 'paste', 'manual'];
@@ -91,6 +92,9 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
 
   rows.forEach((row, index) => {
     const name = typeof row.displayName === 'string' ? row.displayName.trim() : row.displayName;
+    // 同名的比對以比對表示（D-65）；儲存的姓名是 name（原始文字）
+    const key = isBlank(name) ? '' : normalizeNameForMatch(name);
+    const sameName = (n) => key !== '' && normalizeNameForMatch(n) === key;
     const number = row.studentNumber ?? null;
     if (isBlank(name)) errors.push({ index, code: RosterIssue.BLANK_NAME });
     else if (name.length > MAX_NAME_LENGTH) { errors.push({ index, code: RosterIssue.NAME_TOO_LONG }); return; }
@@ -126,8 +130,8 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
       // 沒有學號：座號或姓名與本班名冊相同（含停用的學生）→ 逐筆由老師決定，不自動推定（D-44）。
       // 同一份來源前面已排入新增的同名列也是候選人（REV-045：不忽略、也不自動當成同一人）
       const candidates = [
-        ...existing.filter((e) => (isActive(e) && e.seatNo === row.seatNo) || (!isBlank(name) && e.displayName === name)),
-        ...(isBlank(name) ? [] : items.filter((x) => x.displayName === name).map((x) => ({ studentId: x.studentId, seatNo: x.seatNo, displayName: x.displayName, status: 'active', rowIndex: x.rowIndex }))),
+        ...existing.filter((e) => (isActive(e) && e.seatNo === row.seatNo) || sameName(e.displayName)),
+        ...(isBlank(name) ? [] : items.filter((x) => sameName(x.displayName)).map((x) => ({ studentId: x.studentId, seatNo: x.seatNo, displayName: x.displayName, status: 'active', rowIndex: x.rowIndex }))),
       ];
       if (candidates.length) {
         const d = decisions[index];
@@ -146,7 +150,7 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
     if (isBlank(name)) return;
     // 沒有學號的列：記錄確認時的候選人（本班未結束的同名在籍＋同一份來源前面的同名列；REV-045）
     const identity = number === null
-      ? [...existing.filter((e) => e.displayName === name), ...items.filter((x) => x.displayName === name)].map(candidateKey).sort()
+      ? [...existing.filter((e) => sameName(e.displayName)), ...items.filter((x) => sameName(x.displayName))].map(candidateKey).sort()
       : null;
     items.push({ studentId: idFactory('S'), enrollmentId: idFactory('E'), seatNo: row.seatNo, displayName: name, studentNumber: number, identity, rowIndex: index });
   });
@@ -195,9 +199,11 @@ export function rosterBatchFreezer({ actor, workspaceId, classId, source, readRo
       if (owners && !owners.has(item.studentId)) return { status: SubmitStatus.CONFLICT, code: RosterIssue.NUMBER_TAKEN };
       // 沒有學號：以最新名冊重新找候選人（本班未結束的同名在籍＋這一批前面的同名列），與確認時不同＝需要重新確認（REV-045）
       if (Array.isArray(item.identity)) {
+        const key = normalizeNameForMatch(item.displayName);
+        const same = (n) => normalizeNameForMatch(n) === key;
         const now = [
-          ...latest.named.filter((e) => e.displayName === item.displayName && e.status !== 'ended' && e.studentId !== item.studentId),
-          ...items.slice(0, k).filter((x) => x.displayName === item.displayName),
+          ...latest.named.filter((e) => same(e.displayName) && e.status !== 'ended' && e.studentId !== item.studentId),
+          ...items.slice(0, k).filter((x) => same(x.displayName)),
         ].map(candidateKey);
         if (!sameKeys(now, item.identity)) return { status: SubmitStatus.CONFLICT, code: RosterIssue.IDENTITY_CHANGED };
       }

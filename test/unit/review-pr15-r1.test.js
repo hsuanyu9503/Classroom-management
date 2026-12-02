@@ -204,8 +204,8 @@ describe('REV-048：Excel 學號、欄位對應與 CSV 的驗證', async () => {
     const ok = readCsv(u8('座號,姓名,學號\n1,"甲，（虛構）, 二",A1\n\n2,"乙\n（虛構）",A2\n'));
     assert.deepEqual(ok.issues, []);
     const r = toRosterRows(ok.table, detectColumns(ok.table));
-    // 姓名經半形化（toHalfWidth）
-    assert.deepEqual(r.rows.map((x) => [x.seatNo, x.displayName]), [[1, '甲,(虛構), 二'], [2, '乙\n(虛構)']]);
+    // PR #15 第 2 輪預期變更（D-65 姓名方案 B）：姓名保留來源的原始文字（原本會半形化成「甲,(虛構), 二」）
+    assert.deepEqual(r.rows.map((x) => [x.seatNo, x.displayName]), [[1, '甲，（虛構）, 二'], [2, '乙\n（虛構）']]);
     // 不是合法 UTF-8，以 Big5 解碼也有無效的位元組序列（0x81 0x30）→ 替代字元
     const bad = readCsv(new Uint8Array([0x31, 0x2c, 0x81, 0x30, 0x0a]));
     assert.ok(bad.issues.some((x) => x.code === ParseIssue.INVALID_ENCODING));
