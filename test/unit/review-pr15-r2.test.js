@@ -221,3 +221,23 @@ describe('REV-045-R2：老師的決定綁定確認時的候選人', () => {
     assert.deepEqual(p.pending.map((x) => [x.index, x.stale === true]), [[0, true]]);
   });
 });
+
+describe('REV-045-R2 × 姓名比對：寫法不同、比對相同的來源列', () => {
+  const src = [{ seatNo: 1, displayName: 'Ａ同學', studentNumber: null }, { seatNo: 2, displayName: 'A同學 ', studentNumber: null }];
+  const existing = [{ studentId: 'S-a', seatNo: 9, displayName: 'A同學', status: 'active' }];
+  it('第 1 列的選擇改變 → 第 2 列（不同寫法）的決定失效；重新確認後兩列都保留各自的原始文字；同一批送出前的辨識通過', async () => {
+    const first = decide({ rows: src, existing }, { 0: 'same', 1: 'different' });
+    assert.deepEqual(first.plan.items.map((x) => x.displayName), ['A同學']);
+    const p0 = planRosterImport({ rows: src, existing, decisions: { 1: first.decisions[1] } }).pending.find((x) => x.index === 0);
+    const changed = { ...first.decisions, 0: Roster.bindDecision(p0, 'different') };
+    const p = planRosterImport({ rows: src, existing, decisions: changed });
+    assert.deepEqual(p.pending.map((x) => [x.index, x.stale]), [[1, true]]);
+    const ok = planRosterImport({ rows: src, existing, decisions: { ...changed, 1: Roster.bindDecision(p.pending[0], 'different') } });
+    assert.deepEqual(ok.items.map((x) => x.displayName), ['Ａ同學', 'A同學']);
+    const f = rosterBatchFreezer({ actor: { uid: 'u' }, workspaceId: 'w', classId: 'C1', source: 'paste',
+      readRoster: async () => ({ version: 1, active: [{ seatNo: 9, studentId: 'S-a' }], numbers: [], named: [{ studentId: 'S-a', seatNo: 9, status: 'active', displayName: 'A同學' }] }) });
+    const r = await f(rosterSteps(ok)[0]);
+    assert.ok(r.command, r.code);
+    assert.deepEqual(r.command.intent.items.map((x) => x.displayName), ['Ａ同學', 'A同學']); // 寫入的是原始文字
+  });
+});
