@@ -7,6 +7,7 @@ import { RosterIssue, planRosterImport, rosterBatchFreezer, rosterSteps } from '
 import { createSequence } from '../../web/src/data/sequence.js';
 import { planSlotEdits } from '../../web/src/data/timetable.js';
 import { classArchive } from '../../web/src/data/commands.js';
+import { decisionsFor } from './support/roster-decide.js';
 
 const actor = { uid: 'u1', email: 'u1@example.test' };
 const cmd = classArchive({ actor, workspaceId: 'ws_u1', classId: 'C1', expectedVersion: 1 });
@@ -170,10 +171,9 @@ describe('planRosterImport（REV-010；SPEC §5 第 5 項）', () => {
 
   it('檢查空白姓名、座號格式、來源中重複座號、座號已被占用；有錯誤時不分批', () => {
     // D-44（M5）：沒有學號、座號與名冊相同的列先由老師選擇；選「不同人」時才是座號已被占用
-    const plan = planRosterImport({
-      rows: [{ seatNo: 2, displayName: ' ' }, { seatNo: 0, displayName: '乙' }, { seatNo: 3, displayName: '丙' }, { seatNo: 3, displayName: '丁' }, { seatNo: 1, displayName: '戊' }],
-      existing, decisions: { 4: 'different' }, idFactory: ids,
-    });
+    const rows = [{ seatNo: 2, displayName: ' ' }, { seatNo: 0, displayName: '乙' }, { seatNo: 3, displayName: '丙' }, { seatNo: 3, displayName: '丁' }, { seatNo: 1, displayName: '戊' }];
+    // PR #15 第 2 輪（REV-045-R2）預期變更：決定以 bindDecision 綁定候選人（原本是文字 'same'／'different'）
+    const plan = planRosterImport({ rows, existing, decisions: decisionsFor({ rows, existing }, { 4: 'different' }), idFactory: ids });
     assert.deepEqual(plan.errors.map((e) => e.code).sort(), [RosterIssue.BLANK_NAME, RosterIssue.DUPLICATE_SEAT_IN_SOURCE, RosterIssue.INVALID_SEAT, RosterIssue.SEAT_TAKEN].sort());
     assert.equal(plan.batches.length, 0);
   });
@@ -182,7 +182,8 @@ describe('planRosterImport（REV-010；SPEC §5 第 5 項）', () => {
     const asked = planRosterImport({ rows: [{ seatNo: 1, displayName: '甲' }, { seatNo: 2, displayName: '乙' }], existing, idFactory: ids });
     assert.deepEqual(asked.pending.map((d) => [d.index, d.code]), [[0, RosterIssue.NEEDS_DECISION]]);
     assert.equal(asked.batches.length, 0); // 還沒選擇：不分批
-    const plan = planRosterImport({ rows: [{ seatNo: 1, displayName: '甲' }, { seatNo: 2, displayName: '乙' }], existing, decisions: { 0: 'same' }, idFactory: ids });
+    const two = [{ seatNo: 1, displayName: '甲' }, { seatNo: 2, displayName: '乙' }];
+    const plan = planRosterImport({ rows: two, existing, decisions: decisionsFor({ rows: two, existing }, { 0: 'same' }), idFactory: ids }); // REV-045-R2：綁定的決定
     assert.equal(plan.errors.length, 0);
     assert.deepEqual(plan.duplicates.map((d) => d.code), [RosterIssue.SAME_PERSON]);
     assert.equal(plan.items.length, 1);

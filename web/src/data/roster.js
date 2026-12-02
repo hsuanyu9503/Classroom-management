@@ -47,6 +47,24 @@ export const MAX_NAME_LENGTH = 50; // 與 Rules 的 nonBlank(displayName, 50) �
 export const candidateKey = (e) => `${e.studentId}|${e.status ?? 'active'}|${e.seatNo}`;
 const sameKeys = (a, b) => a.length === b.length && [...a].sort().every((x, k) => x === [...b].sort()[k]);
 
+/**
+ * 預覽決定的簽章（PR #15 REV-045-R2）：老師在畫面上看到的候選人。既有學生＝`student:studentId|status|seatNo`；
+ * 同一份來源中前面的列（還沒有寫入）＝`row:來源列索引`（穩定，不用每次規劃產生的 UUID）。
+ * 送出時的候選人鍵（identity）改用實際的 studentId（來源列對應到計畫中那一列的 studentId），兩者一一對應。
+ */
+const previewKey = (c) => (c.rowIndex !== undefined ? `row:${c.rowIndex}` : `student:${candidateKey(c)}`);
+const signatureOf = (candidates) => candidates.map(previewKey).sort().join('\n');
+
+/**
+ * 老師的決定（同一人／不同人）綁定當下的候選人。pendingEntry：planRosterImport 回傳的 pending 項目。
+ * @returns {{ choice: 'same'|'different', sig: string }}
+ */
+export function bindDecision(pendingEntry, choice) {
+  if (choice !== 'same' && choice !== 'different') throw invalid('choice 必須是 same 或 different');
+  if (!pendingEntry || typeof pendingEntry.sig !== 'string') throw invalid('缺少候選人簽章');
+  return Object.freeze({ choice, sig: pendingEntry.sig });
+}
+
 /** 學號 → 擁有者（學生 ID 的集合）；同一位學生重複出現不算不一致（REV-050） */
 function ownersByNumber(lists) {
   const m = new Map();
@@ -66,11 +84,13 @@ function ownersByNumber(lists) {
  *   rows: { seatNo: number, displayName: string, studentNumber?: string|null }[],
  *   existing: { seatNo: number, displayName: string, studentId: string, studentNumber?: string|null, status?: string }[],
  *   knownNumbers?: { studentNumber: string, studentId: string }[],
- *   decisions?: Record<number, 'same'|'different'>,
+ *   decisions?: Record<number, { choice: 'same'|'different', sig: string }>,
  *   batchSize?: number, idFactory?: (prefix: string) => string, opIdFactory?: () => string }} input
  *   existing：本班的在籍（含停用；status 省略＝active）與學生的姓名、學號，以伺服器讀取取得
  *   knownNumbers：空間中已有這些學號的學生（任何班、任何狀態），以伺服器讀取取得（D-62）
- *   decisions：沒有學號、座號或姓名與名冊相同的列，老師的選擇（以 rows 的索引為鍵）
+ *   decisions：沒有學號、座號或姓名與名冊相同的列，老師的選擇（以 rows 的索引為鍵；bindDecision 綁定候選人）。
+ *   候選人與綁定時不同（前面的列改變、預覽資料更新）＝決定失效，該列回到 pending（stale: true）；
+ *   沒有綁定的決定（例如只有文字）不接受。不再需要決定的列（沒有候選人）不使用決定。
  * @returns {{ errors: object[], pending: object[], duplicates: object[], items: object[], batches: object[] }}
  *   有 errors 或 pending（還沒有選擇的列）時不分批
  */
@@ -134,11 +154,16 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
         ...(isBlank(name) ? [] : items.filter((x) => sameName(x.displayName)).map((x) => ({ studentId: x.studentId, seatNo: x.seatNo, displayName: x.displayName, status: 'active', rowIndex: x.rowIndex }))),
       ];
       if (candidates.length) {
-        const d = decisions[index];
-        if (d !== 'same' && d !== 'different') {
-          pending.push({ index, code: RosterIssue.NEEDS_DECISION, candidates: candidates.map((e) => ({ studentId: e.studentId, seatNo: e.seatNo, displayName: e.displayName, status: e.status ?? 'active', ...(e.rowIndex !== undefined ? { rowIndex: e.rowIndex } : {}) })) });
+        const shown = candidates.map((e) => ({ studentId: e.studentId, seatNo: e.seatNo, displayName: e.displayName, status: e.status ?? 'active', ...(e.rowIndex !== undefined ? { rowIndex: e.rowIndex } : {}) }));
+        const sig = signatureOf(shown);
+        const given = decisions[index];
+        const valid = given && typeof given === 'object' && (given.choice === 'same' || given.choice === 'different') && given.sig === sig;
+        if (!valid) {
+          // 沒有決定，或決定時的候選人與現在不同（REV-045-R2）：需要老師（重新）確認
+          pending.push({ index, code: RosterIssue.NEEDS_DECISION, candidates: shown, sig, stale: !!(given && typeof given === 'object' && given.sig !== sig) });
           return;
         }
+        const d = given.choice;
         if (d === 'same') {
           duplicates.push({ index, code: RosterIssue.SAME_PERSON, studentId: candidates[0].studentId });
           return;

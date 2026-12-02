@@ -18,8 +18,8 @@
 export function normalizeNameForMatch(name) {
   if (typeof name !== 'string') return '';
   return name.normalize('NFC')
-    .replace(/[！-～]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .replace(/　/g, ' ')
+    .replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, ' ')
     .trim();
 }
 

@@ -6,7 +6,7 @@
 // - 重複辨識依 D-44（有學號比學號；沒有學號時座號或姓名相同者由老師選「同一人／不同人」）；同一人不重建（D-61）。
 // - 學號只在名冊與匯入畫面顯示（D-63）。檔案只在瀏覽器記憶體中解析，不上傳、不寫入任何儲存空間（D-60、CLAUDE.md）。
 import * as C from '../data/commands.js';
-import { RosterIssue, planRosterImport, rosterBatchFreezer, rosterSteps } from '../data/roster.js';
+import { RosterIssue, bindDecision, planRosterImport, rosterBatchFreezer, rosterSteps } from '../data/roster.js';
 import { MAX_ROWS, ParseIssue, checkFile, detectColumns, parsePasted, readCsv, toRosterRows } from '../data/roster-parse.js';
 import { readXlsxTable } from '../data/roster-excel.js';
 import { findStudentsByNumber, readRosterForBatch, readRosterFull } from '../data/workspace.js';
@@ -181,7 +181,8 @@ export function createRosterPages(x) {
         if (plan.pending.length) {
           const c = plan.pending[0].candidates.map((x) => candidateText(x, [row])).join('、');
           if (!(await confirmAs(o, '名冊中已有相同的座號或姓名', `名冊中已有：${c}。要新增的是不同的學生嗎？（D-44：沒有學號時由老師判斷）`, '是不同的學生，新增'))) return;
-          plan = planRosterImport({ rows: [row], existing, knownNumbers: known, decisions: { 0: 'different' }, batchSize: 1 });
+          // 決定綁定對話框中顯示的候選人（REV-045-R2）
+          plan = planRosterImport({ rows: [row], existing, knownNumbers: known, decisions: { 0: bindDecision(plan.pending[0], 'different') }, batchSize: 1 });
         }
         const problem = plan.errors[0] ?? plan.duplicates[0];
         if (problem) { form.append(formError(ROW_TEXT[problem.code]?.(problem, [row]) ?? '無法新增')); return; }
@@ -329,8 +330,11 @@ export function createRosterPages(x) {
       if (ask && s.kind !== 'error') {
         const c = ask.candidates.map((x) => candidateText(x, cur.rows)).join('、');
         const radio = (v, label) => h('label', { className: 'radio' },
-          h('input', { type: 'radio', name: `decision-${i}`, value: v, checked: cur.decisions[i] === v, onChange: () => { cur.decisions[i] = v; bump(); } }), label);
-        result = h('div', {}, `${ask.candidates.some((x) => x.rowIndex !== undefined) ? '名冊或本次來源中已有' : '名冊中已有'} ${c}：`, radio('same', '同一人（不新增）'), radio('different', '不同人（新增）'));
+          // 只有仍然有效的決定（綁定的候選人與現在相同）才顯示為已選（REV-045-R2）
+          h('input', { type: 'radio', name: `decision-${i}`, value: v, checked: !waiting && cur.decisions[i]?.choice === v, onChange: () => { if (imp !== cur) return; cur.decisions[i] = bindDecision(ask, v); bump(); } }), label);
+        const waiting = plan.pending.find((x) => x.index === i);
+        result = h('div', {}, `${ask.candidates.some((x) => x.rowIndex !== undefined) ? '名冊或本次來源中已有' : '名冊中已有'} ${c}：`, radio('same', '同一人（不新增）'), radio('different', '不同人（新增）'),
+          waiting?.stale ? h('p', { className: 'form-error', 'data-testid': 'decision-stale' }, '候選人已變更（前面的列或名冊改變），原本的選擇不再適用，請重新選擇。') : null);
       } else if (s.kind === 'new') result = '新增';
       else result = ROW_TEXT[s.d.code]?.(s.d, cur.rows) ?? s.d.code;
       return h('tr', { dataset: { row: String(row.rowNo), status: s.kind } },

@@ -10,6 +10,7 @@ import * as Parse from '../../web/src/data/roster-parse.js';
 const { ParseIssue, detectColumns, toRosterRows } = Parse;
 const readCsv = (...a) => Parse.readCsv(...a); // 修正前沒有這個函式：個別測試失敗，不讓整個檔案無法載入
 import { A, B, harness, tick, until } from './support/session-harness.js';
+import { decisionsFor } from './support/roster-decide.js';
 
 const wsOf = (u) => `ws_${u.uid}`;
 const rows = (n, withNumber = true) => Array.from({ length: n }, (_, k) => ({ seatNo: k + 1, displayName: `生${k + 1}（虛構）`, studentNumber: withNumber ? `N${k + 1}` : null }));
@@ -83,7 +84,9 @@ describe('REV-044：凍結前的讀取綁定原序列所屬的工作階段（不
 describe('REV-045：沒有學號的列，每批送出前以伺服器的最新名冊重新辨識（老師的決定只綁定確認時的候選人）', () => {
   const ex = [{ studentId: 'S-old', seatNo: 3, displayName: '甲（虛構）', status: 'active' }];
   it('計畫記錄每一列確認時的候選人；候選人不變＝照常送出；新增候選人＝這一批衝突（IDENTITY_CHANGED），不送出', async () => {
-    const p = planRosterImport({ rows: [{ seatNo: 10, displayName: '甲（虛構）', studentNumber: null }], existing: ex, decisions: { 0: 'different' } });
+    const one = [{ seatNo: 10, displayName: '甲（虛構）', studentNumber: null }];
+    // PR #15 第 2 輪（REV-045-R2）預期變更：決定以 bindDecision 綁定候選人（原本是文字 'same'／'different'）
+    const p = planRosterImport({ rows: one, existing: ex, decisions: decisionsFor({ rows: one, existing: ex }, { 0: 'different' }) });
     assert.equal(p.items.length, 1);
     assert.deepEqual(p.items[0].identity, ['S-old|active|3']);
     const freeze = (named) => rosterBatchFreezer({ actor: { uid: 'u' }, workspaceId: 'w', classId: 'C1', source: 'import', readRoster: async () => ({ version: 1, active: [], numbers: [], named }) })(rosterSteps(p)[0]);
@@ -107,7 +110,7 @@ describe('REV-045：沒有學號的列，每批送出前以伺服器的最新名
     const p0 = planRosterImport({ rows: src, existing: [] });
     assert.deepEqual(p0.pending.map((x) => [x.index, x.code]), [[4, RosterIssue.NEEDS_DECISION]]);
     assert.equal(p0.batches.length, 0);
-    const p = planRosterImport({ rows: src, existing: [], decisions: { 4: 'different' } });
+    const p = planRosterImport({ rows: src, existing: [], decisions: decisionsFor({ rows: src, existing: [] }, { 4: 'different' }) });
     const first = p.items[0];
     assert.deepEqual(p.items[4].identity, [`${first.studentId}|active|1`]);
     const f = rosterBatchFreezer({ actor: { uid: 'u' }, workspaceId: 'w', classId: 'C1', source: 'import', readRoster: async () => ({ version: 1, active: [{ seatNo: 1, studentId: first.studentId }], numbers: [], named: [{ studentId: first.studentId, seatNo: 1, displayName: '生1（虛構）', status: 'active' }] }) });
@@ -116,7 +119,7 @@ describe('REV-045：沒有學號的列，每批送出前以伺服器的最新名
 
   it('同一批中的同名列：前一列（同一批、尚未寫入）也是後一列的候選人，候選人不變＝照常送出', async () => {
     const src = [{ seatNo: 1, displayName: '甲（虛構）', studentNumber: null }, { seatNo: 2, displayName: '甲（虛構）', studentNumber: null }];
-    const p = planRosterImport({ rows: src, existing: [], decisions: { 1: 'different' } });
+    const p = planRosterImport({ rows: src, existing: [], decisions: decisionsFor({ rows: src, existing: [] }, { 1: 'different' }) });
     const f = rosterBatchFreezer({ actor: { uid: 'u' }, workspaceId: 'w', classId: 'C1', source: 'import', readRoster: async () => empty(1) });
     assert.ok((await f(rosterSteps(p)[0])).command);
   });

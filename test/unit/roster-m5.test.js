@@ -8,6 +8,7 @@ import {
 } from '../../web/src/data/roster-parse.js';
 import { rereadStatus, targetsOf, targetsOfAll } from '../../web/src/ui/reread-targets.js';
 import { SubmitStatus } from '../../web/src/data/errors.js';
+import { decisionsFor } from './support/roster-decide.js';
 
 const actor = { uid: 'uid-a', email: 'a@example.test' };
 
@@ -81,7 +82,9 @@ describe('D-44 比對與計畫', () => {
     assert.deepEqual(p.pending.map((x) => x.index), [0, 1]);
     assert.equal(p.pending[1].candidates[0].status, 'inactive');
     assert.equal(p.batches.length, 0);
-    const decided = plan([{ seatNo: 2, displayName: '新同學' }, { seatNo: 8, displayName: '丙' }, { seatNo: 9, displayName: '丁' }], { decisions: { 0: 'different', 1: 'same' } });
+    const three = [{ seatNo: 2, displayName: '新同學' }, { seatNo: 8, displayName: '丙' }, { seatNo: 9, displayName: '丁' }];
+    // PR #15 第 2 輪（REV-045-R2）預期變更：決定以 bindDecision 綁定候選人（原本是文字 'same'／'different'）
+    const decided = plan(three, { decisions: decisionsFor({ rows: three, existing }, { 0: 'different', 1: 'same' }) });
     assert.deepEqual(decided.errors.map((e) => [e.index, e.code]), [[0, RosterIssue.SEAT_TAKEN]]); // 不同人但座號被占用
     assert.deepEqual(decided.duplicates.map((d) => d.code), [RosterIssue.SAME_PERSON]);
   });
