@@ -124,7 +124,7 @@
 
 - **保留**：Unit 342、Rules 370、Data 62、E2E 155 全部保留（預期變更見上表）。
 - **新增**：單元 19（`review-pr15-r2.test.js`）、資料層 11（`review-pr15-r2.test.js` 5、`measure-30-r2.test.js` 6）、E2E 11（`review-pr15-r2.spec.js` 10＋null 1）。
-- **結果**：Unit 361/361、Rules 370/370、Data 73/73、E2E 165/165；M3／M4／M5 相關 E2E（review-pr15-r1／r1b／r2、m5、m4、review-pr12-r2／r3、isolation）`--repeat-each 5` 375/375。
+- **結果**：Unit 361/361、Rules 370/370、Data 73/73、E2E 166/166（CI run 46840995839；本機完整執行 165/165 在加入「null」測試之前，該測試另外執行通過）；M3／M4／M5 相關 E2E（review-pr15-r1／r1b／r2、m5、m4、review-pr12-r2／r3、isolation）`--repeat-each 5` 375/375。
 - **修正前（最終版測試檔在 `8270677`＝`616df21`＋測試）**：單元 17 失敗／2 通過、資料層 3 失敗／2 通過、E2E 6 失敗／4 通過（通過的都是回歸覆蓋）。
 - REV-046、047、048、050：只執行必要回歸（r1、r1b、m5 全部通過），不重新開啟。
 

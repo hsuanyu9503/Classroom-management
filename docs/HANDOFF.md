@@ -277,7 +277,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 | 單元測試 | `npm run test:unit` | 已通過 361/361（新增 `review-pr15-r2.test.js` 19 項；6 項改以 `bindDecision` 綁定決定、1 項姓名改為原始文字） |
 | Rules | `npm run test:rules` | 已通過 370/370（Rules 未修改） |
 | 資料層 | `npm run test:data` | 已通過 73/73（新增 `review-pr15-r2.test.js` 5 項、`measure-30-r2.test.js` 6 項） |
-| E2E | `npm run test:e2e` | 已通過 165/165（新增 `review-pr15-r2.spec.js` 11 項） |
+| E2E | `npm run test:e2e` | 已通過 166/166（CI run 46840995839；新增 `review-pr15-r2.spec.js` 11 項。本機完整執行 165/165 在加入「null」測試之前，該測試另外執行通過） |
 | E2E 重複 | review-pr15-r1／r1b／r2、m5、m4、review-pr12-r2／r3、isolation，`--repeat-each 5` | 已通過 375/375 |
 | 反例（修正前） | 最終版測試檔在 `8270677`（＝`616df21`＋測試） | 單元 17 失敗／2 通過、資料層 3 失敗／2 通過、E2E 6 失敗／4 通過 |
 | MEASURE-30-R2 | `measure-30-r2.test.js` | 寫入 100 不變；用戶端讀取：有學號 209、沒有學號空班 312（R1 208）、已有 30 人 910（R1 566）、混合 919、停用 10 人 910、來源中同名 312；只算匯入每日約 4,380／3,360／1,410 人 |
