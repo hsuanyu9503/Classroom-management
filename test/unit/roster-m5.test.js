@@ -139,10 +139,11 @@ describe('Excel（D-58：read-excel-file；D-62：學號以文字讀取）', asy
   const { buildXlsx } = await import('../support/xlsx.js');
   it('文字儲存格的學號保留開頭的 0；數字儲存格以原始文字讀取（不轉成數字）；空白儲存格＝空字串', async () => {
     const buf = buildXlsx([['座號', '姓名', '學號'], [{ n: '1' }, '王小明（虛構）', '0012345'], [{ n: '2' }, '李小華（虛構）', { n: '12346' }], [{ n: '3' }, '陳小美（虛構）', null]]);
-    const table = await readXlsxTable(buf, readSheet);
+    const { table, numericCells } = await readXlsxTable(buf, readSheet); // PR #15 REV-048：另外回傳數字儲存格的位置
     assert.deepEqual(table.slice(0, 3), [['座號', '姓名', '學號'], ['1', '王小明（虛構）', '0012345'], ['2', '李小華（虛構）', '12346']]);
-    const r = toRosterRows(table, detectColumns(table));
+    const r = toRosterRows(table, detectColumns(table), { numericCells });
     assert.deepEqual(r.rows.map((x) => [x.seatNo, x.studentNumber]), [[1, '0012345'], [2, '12346'], [3, null]]);
-    assert.deepEqual(r.warnings, [{ code: 'NUMBER_LENGTH_VARIES', lengths: [5, 7] }]); // 數字格式的學號可能少了開頭的 0：提醒
+    // 數字格式的學號可能少了開頭的 0：提醒（PR #15 REV-048：另外警告數字儲存格的列）
+    assert.deepEqual(r.warnings, [{ code: 'NUMBER_LENGTH_VARIES', lengths: [5, 7] }, { code: 'NUMERIC_STUDENT_NUMBER', rowNos: [3] }]);
   });
 });

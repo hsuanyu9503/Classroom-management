@@ -63,6 +63,10 @@ test.describe('SPEC §5 第 5 項：CSV（UTF-8、Big5）與 Excel', () => {
     await uploadImport(page, t.importUrl, '名冊.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     await page.getByTestId('import-preview').click();
     await expect(page.getByTestId('import-warning')).toContainText('學號長度不一致');
+    // PR #15 REV-048（負責人方案 A）預期變更：學號是數字儲存格 → 警告並須明確確認後才能匯入
+    await expect(page.getByTestId('import-number-warning')).toContainText('第 3 列');
+    await expect(page.getByTestId('import-confirm')).toBeDisabled();
+    await page.getByTestId('import-number-ack').check();
     await page.getByTestId('import-confirm').click();
     await done(page);
     expect((await students(t.w)).map((x) => x.studentNumber).sort()).toEqual(['0012345', '12346']);

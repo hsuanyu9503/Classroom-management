@@ -17,6 +17,11 @@ export const ParseIssue = Object.freeze({
   NO_NAME_COLUMN: 'NO_NAME_COLUMN',
   NO_SEAT_COLUMN: 'NO_SEAT_COLUMN',
   UNSUPPORTED_FILE: 'UNSUPPORTED_FILE',
+  // PR #15 REV-048
+  DUPLICATE_COLUMN: 'DUPLICATE_COLUMN', // 同一欄對應到兩個欄位
+  COLUMN_OUT_OF_RANGE: 'COLUMN_OUT_OF_RANGE', // 對應到不存在的欄
+  UNCLOSED_QUOTE: 'UNCLOSED_QUOTE', // CSV 的雙引號沒有關閉
+  INVALID_ENCODING: 'INVALID_ENCODING', // UTF-8 與 Big5 都無法正確解碼（出現替代字元）
 });
 
 /** 全形英數字與全形空白轉半形 */
@@ -40,6 +45,11 @@ export function decodeText(bytes) {
 
 /** RFC 4180 的 CSV（雙引號、跳脫的雙引號、欄內換行） */
 export function parseCsv(text) {
+  return scanCsv(text).rows;
+}
+
+/** CSV 掃描；unclosed：結尾時雙引號仍未關閉 */
+function scanCsv(text) {
   const rows = [];
   let row = [];
   let cell = '';
@@ -56,7 +66,25 @@ export function parseCsv(text) {
     } else cell += ch;
   }
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
-  return rows;
+  return { rows, unclosed: quoted };
+}
+
+/** CSV 解析並回報問題（PR #15 REV-048）：雙引號沒有關閉＝UNCLOSED_QUOTE（不猜測欄位的邊界） */
+export function parseCsvStrict(text) {
+  const { rows, unclosed } = scanCsv(text);
+  return { rows, issues: unclosed ? [{ code: ParseIssue.UNCLOSED_QUOTE }] : [] };
+}
+
+/**
+ * CSV 檔案（位元組）→ 二維陣列＋採用的編碼＋問題（D-59；PR #15 REV-048）。
+ * 解碼後出現替代字元（U+FFFD）＝UTF-8 與 Big5 都無法正確解碼：擋下，不以亂碼匯入。
+ * @returns {{ table: string[][], encoding: 'utf-8'|'big5', issues: { code: string }[] }}
+ */
+export function readCsv(bytes) {
+  const { text, encoding } = decodeText(bytes);
+  if (text.includes('\uFFFD')) return { table: [], encoding, issues: [{ code: ParseIssue.INVALID_ENCODING }] };
+  const { rows, issues } = parseCsvStrict(text);
+  return { table: rows, encoding, issues };
 }
 
 /** 貼上的文字：每行「座號 姓名［學號］」；以 Tab、逗號或空白分隔（同一行先試 Tab，再試逗號，最後空白） */
@@ -107,30 +135,52 @@ export function parseStudentNumber(v) {
 }
 
 /**
- * 二維陣列＋欄位對應 → 名冊列。空白列略過；rowNo 是來源的第幾列（從 1 起，含標題列）。
- * @returns {{ rows: { rowNo: number, seatNo: number, displayName: string, studentNumber: string|null }[], issues: { code: string }[], warnings: { code: string }[] }}
+ * 欄位對應的檢查（PR #15 REV-048）：座號、姓名必選；學號可以不選；欄的索引必須是表格中存在的欄；同一欄不能對應兩個欄位。
+ * @returns {{ code: string }[]}
  */
-export function toRosterRows(table, mapping) {
+export function checkMapping(table, mapping) {
   const issues = [];
+  const width = Math.max(0, ...table.map((r) => r.length));
+  const chosen = (v) => v !== null && v !== undefined && v !== -1;
+  if (!chosen(mapping.seat)) issues.push({ code: ParseIssue.NO_SEAT_COLUMN });
+  if (!chosen(mapping.name)) issues.push({ code: ParseIssue.NO_NAME_COLUMN });
+  const cols = [mapping.seat, mapping.name, mapping.number].filter(chosen);
+  if (cols.some((c) => !Number.isInteger(c) || c < 0 || c >= width)) issues.push({ code: ParseIssue.COLUMN_OUT_OF_RANGE });
+  if (new Set(cols).size !== cols.length) issues.push({ code: ParseIssue.DUPLICATE_COLUMN });
+  return issues;
+}
+
+/**
+ * 二維陣列＋欄位對應 → 名冊列。空白列略過；rowNo 是來源的第幾列（從 1 起，含標題列）。
+ * @param {{ numericCells?: [number, number][] }} [options]  Excel 的數字儲存格位置（readXlsxTable）
+ * @returns {{ rows: { rowNo: number, seatNo: number, displayName: string, studentNumber: string|null }[], issues: { code: string }[], warnings: { code: string }[] }}
+ *   warnings：NUMBER_LENGTH_VARIES（學號長度不一致）、NUMERIC_STUDENT_NUMBER（學號是 Excel 的數字儲存格，rowNos 列出列號；
+ *   開頭的 0 可能已不在檔案中，需要老師明確確認，REV-048 負責人方案 A）
+ */
+export function toRosterRows(table, mapping, { numericCells = [] } = {}) {
+  const issues = checkMapping(table, mapping);
   const warnings = [];
-  if (mapping.name == null || mapping.name < 0) issues.push({ code: ParseIssue.NO_NAME_COLUMN });
-  if (mapping.seat == null || mapping.seat < 0) issues.push({ code: ParseIssue.NO_SEAT_COLUMN });
   if (issues.length) return { rows: [], issues, warnings };
+  const numeric = new Set(numericCells.map(([r, c]) => `${r}:${c}`));
+  const numericRows = [];
   const rows = [];
   table.forEach((r, i) => {
     if (mapping.hasHeader && i === table.findIndex((x) => x.some((c) => norm(c) !== ''))) return;
     if (!r.some((c) => norm(c) !== '')) return;
+    const studentNumber = mapping.number == null ? null : parseStudentNumber(r[mapping.number]);
+    if (studentNumber !== null && numeric.has(`${i}:${mapping.number}`)) numericRows.push(i + 1);
     rows.push({
       rowNo: i + 1,
       seatNo: parseSeat(r[mapping.seat]),
       displayName: norm(r[mapping.name]),
-      studentNumber: mapping.number == null ? null : parseStudentNumber(r[mapping.number]),
+      studentNumber,
     });
   });
   if (!rows.length) issues.push({ code: ParseIssue.NO_ROWS });
   if (rows.length > MAX_ROWS) issues.push({ code: ParseIssue.TOO_MANY_ROWS, count: rows.length });
   const lengths = new Set(rows.map((x) => x.studentNumber).filter((x) => x !== null).map((x) => x.length));
   if (lengths.size > 1) warnings.push({ code: 'NUMBER_LENGTH_VARIES', lengths: [...lengths].sort((a, b) => a - b) });
+  if (numericRows.length) warnings.push({ code: 'NUMERIC_STUDENT_NUMBER', rowNos: numericRows });
   return { rows, issues, warnings };
 }
 

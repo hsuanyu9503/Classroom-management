@@ -7,7 +7,7 @@
 // - 學號只在名冊與匯入畫面顯示（D-63）。檔案只在瀏覽器記憶體中解析，不上傳、不寫入任何儲存空間（D-60、CLAUDE.md）。
 import * as C from '../data/commands.js';
 import { RosterIssue, planRosterImport, rosterBatchFreezer, rosterSteps } from '../data/roster.js';
-import { MAX_ROWS, ParseIssue, checkFile, decodeText, detectColumns, parseCsv, parsePasted, toRosterRows } from '../data/roster-parse.js';
+import { MAX_ROWS, ParseIssue, checkFile, detectColumns, parsePasted, readCsv, toRosterRows } from '../data/roster-parse.js';
 import { readXlsxTable } from '../data/roster-excel.js';
 import { findStudentsByNumber, readRosterForBatch, readRosterFull } from '../data/workspace.js';
 
@@ -38,6 +38,10 @@ const PARSE_TEXT = {
   [ParseIssue.NO_NAME_COLUMN]: '請選擇「姓名」欄。',
   [ParseIssue.NO_SEAT_COLUMN]: '請選擇「座號」欄。',
   [ParseIssue.UNSUPPORTED_FILE]: '只支援 .xlsx、.csv 檔。',
+  [ParseIssue.DUPLICATE_COLUMN]: '同一欄不能同時當成兩個欄位，請重新選擇。',
+  [ParseIssue.COLUMN_OUT_OF_RANGE]: '選擇的欄不存在，請重新選擇。',
+  [ParseIssue.UNCLOSED_QUOTE]: 'CSV 檔中有沒有關閉的雙引號，無法判斷欄位。請在 Excel 中重新另存為 CSV 或 .xlsx。',
+  [ParseIssue.INVALID_ENCODING]: '無法辨識這個 CSV 檔的文字編碼（UTF-8 與 Big5 都不正確）。請另存為「CSV UTF-8」或 .xlsx 後再匯入。',
 };
 const newId = (p) => `${p}-${globalThis.crypto.randomUUID()}`;
 
@@ -219,13 +223,15 @@ export function createRosterPages(x) {
       try {
         if (f.name.toLowerCase().endsWith('.xlsx')) {
           const { readSheet } = await import('read-excel-file/browser'); // D-58：只有匯入 Excel 時才載入
-          const table = await readXlsxTable(f, readSheet);
+          const { table, numericCells } = await readXlsxTable(f, readSheet);
           if (epoch !== session.context().epoch) return;
-          start(table, 'import', { fileName: f.name, encoding: null });
+          start(table, 'import', { fileName: f.name, encoding: null, numericCells });
         } else {
-          const { text, encoding } = decodeText(new Uint8Array(await f.arrayBuffer()));
+          const { table, encoding, issues } = readCsv(new Uint8Array(await f.arrayBuffer()));
           if (epoch !== session.context().epoch) return;
-          start(parseCsv(text), 'import', { fileName: f.name, encoding });
+          // 編碼錯誤、雙引號沒有關閉：擋下，不以猜測的內容匯入（PR #15 REV-048）
+          if (issues.length) { form.append(formError(issues.map((i) => PARSE_TEXT[i.code]).join(' '))); return; }
+          start(table, 'import', { fileName: f.name, encoding, numericCells: [] });
         }
       } catch {
         if (epoch === session.context().epoch) form.append(formError('無法讀取這個檔案。請確認是 .xlsx 或 .csv，且沒有設定密碼。'));
@@ -263,7 +269,7 @@ export function createRosterPages(x) {
     const preview = () => {
       form.querySelector(':scope > .form-error')?.remove();
       const mapping = { hasHeader: headerBox.checked, seat: toNum(seatSel.value) ?? -1, name: toNum(nameSel.value) ?? -1, number: toNum(numSel.value) };
-      const parsed = toRosterRows(cur.table, mapping);
+      const parsed = toRosterRows(cur.table, mapping, { numericCells: cur.numericCells ?? [] });
       if (parsed.issues.length) { form.append(formError(parsed.issues.map((i) => PARSE_TEXT[i.code]).join(' '))); return; }
       const o = begin(form);
       if (!o) return;
@@ -278,7 +284,8 @@ export function createRosterPages(x) {
           return;
         }
         if (!alive(o) || imp !== cur) return;
-        imp = { ...cur, stage: 'preview', mapping, rows: parsed.rows, warnings: parsed.warnings, existing: existingOf(full), known, decisions: {}, token: ++impN };
+        // 新的預覽＝新的 token：先前對學號的確認（numberAck）不沿用（PR #15 REV-048）
+        imp = { ...cur, stage: 'preview', mapping, rows: parsed.rows, warnings: parsed.warnings, existing: existingOf(full), known, decisions: {}, token: ++impN, numberAck: null };
         bump();
       });
     };
@@ -329,15 +336,20 @@ export function createRosterPages(x) {
         h('td', {}, String(row.rowNo)), h('td', {}, Number.isNaN(row.seatNo) ? '—' : String(row.seatNo)), h('td', {}, row.displayName || '—'),
         h('td', { className: 'student-number' }, row.studentNumber ?? '—'), h('td', {}, result));
     });
+    // Excel 的學號是數字儲存格：老師必須明確確認預覽中的學號（PR #15 REV-048 負責人方案 A）；確認綁定這一次預覽（token）
+    const numeric = cur.warnings.find((w) => w.code === 'NUMERIC_STUDENT_NUMBER');
+    const acked = !numeric || cur.numberAck === cur.token;
     const blocked = plan.errors.length ? `有 ${new Set(plan.errors.map((e) => e.index)).size} 列需要修正來源後再匯入。`
       : plan.pending.length ? `還有 ${plan.pending.length} 列需要選擇「同一人」或「不同人」。`
-        : !plan.items.length ? '沒有要新增的學生。' : null;
+        : !plan.items.length ? '沒有要新增的學生。'
+          : !acked ? '請先核對學號（Excel 的數字儲存格），勾選確認後才能匯入。' : null;
     const confirm = h('button', {
       type: 'button', className: 'btn btn-primary', ...gate(), 'data-testid': 'import-confirm',
       onClick: () => {
         const o = begin(form);
         if (!o || imp !== cur) return;
         // 確認時一次凍結整個計畫（批次、operationId、學生與在籍 ID；REV-010）
+        if (numeric && cur.numberAck !== cur.token) return;
         const final = planRosterImport({ rows: cur.rows, existing: cur.existing, knownNumbers: cur.known, decisions: cur.decisions });
         if (final.errors.length || final.pending.length || !final.items.length) return;
         sendImport(o, form, r.classId, `匯入名冊（${final.items.length} 人）`, final, cur.source === 'paste' ? 'paste' : 'import');
@@ -348,8 +360,9 @@ export function createRosterPages(x) {
       h('h2', { className: 'section-title' }, '3. 預覽與確認'),
       h('p', { 'data-testid': 'import-summary', role: 'status' },
         `新增 ${plan.items.length} 人｜不新增 ${plan.duplicates.length} 人｜需要選擇 ${plan.pending.length} 列｜錯誤 ${new Set(plan.errors.map((e) => e.index)).size} 列`),
-      ...cur.warnings.map((w) => h('p', { className: 'notice notice-unknown', 'data-testid': 'import-warning' },
+      ...cur.warnings.filter((w) => w.code !== 'NUMERIC_STUDENT_NUMBER').map((w) => h('p', { className: 'notice notice-unknown', 'data-testid': 'import-warning' },
         w.code === 'NUMBER_LENGTH_VARIES' ? `學號長度不一致（${w.lengths.join('、')} 字）。如果學號應該有開頭的 0，請在 Excel 中把學號欄設為「文字」格式後重新匯入。` : w.code)),
+      numeric ? numberCheck(cur, numeric) : null,
       h('div', { className: 'table-scroll' }, h('table', { className: 'grid', 'data-testid': 'import-rows' },
         h('thead', {}, h('tr', {}, ...['來源列', '座號', '姓名', '學號', '結果'].map((t) => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, ...lines))),
@@ -357,6 +370,19 @@ export function createRosterPages(x) {
       h('div', { className: 'actions' }, confirm, h('button', { type: 'button', className: 'btn', onClick: () => { imp = { ...cur, stage: 'map', token: ++impN }; bump(); } }, '回到欄位對應')));
     if (blocked) confirm.disabled = true;
     return form;
+  }
+
+  /** Excel 學號是數字儲存格的警告與確認（REV-048）：不補零、不猜測；預覽中顯示的值就是會寫入的學號 */
+  function numberCheck(cur, w) {
+    const rowList = w.rowNos.length > 10 ? `${w.rowNos.slice(0, 10).join('、')} 等 ${w.rowNos.length} 列` : w.rowNos.join('、');
+    const box = h('input', {
+      type: 'checkbox', name: 'numberAck', 'data-testid': 'import-number-ack', checked: cur.numberAck === cur.token,
+      onChange: (e) => { if (imp === cur) { cur.numberAck = e.target.checked ? cur.token : null; bump(); } },
+    });
+    return h('div', { className: 'notice notice-unknown', 'data-testid': 'import-number-warning' },
+      h('p', {}, `第 ${rowList} 列的學號在 Excel 中是「數字」儲存格。開頭的 0 不會存在檔案中（例如顯示為 0012345 的學號，檔案中是 12345），`
+        + '網站不會自動補 0，也不會猜測。請核對下表「學號」欄是否正確；不正確時，請在 Excel 中把學號欄設為「文字」格式、重新輸入後再匯入。'),
+      h('label', { className: 'radio' }, box, '我已核對下表的學號，內容正確'));
   }
 
   return { viewRoster, viewImport, reset };
