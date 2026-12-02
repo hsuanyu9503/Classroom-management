@@ -74,6 +74,7 @@ export async function addDay(page, { date, type = '假日', makeup, label }) {
 export async function todayAt(page, date) {
   await page.evaluate((d) => window.__cmTest.setToday(d), date);
   await page.goto('/#/timetable');
+  await expect(page.getByTestId('page-timetable')).toBeVisible(); // 先確實離開首頁，回來時首頁一定重建（兩次換頁不被合併）
   await page.goto('/#/');
   const t = page.getByTestId('today');
   await expect(t).toContainText(date);

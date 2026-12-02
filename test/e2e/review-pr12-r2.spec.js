@@ -76,6 +76,7 @@ test.describe('REV-036-R2-C：原目標讀取失敗、目前頁面讀取成功',
     const receipt = (await adminDb.doc(`workspaces/${w}/operationReceipts/${slot.lastOperationId}`).get()).data();
     expect(receipt.status).toBe('committed');
     await expect(card(page).locator('li[data-step="1-1"] .result-small')).toContainText(`收據：${slot.lastOperationId}`);
+    await settled(page); // 115-2 頁面在送出結束後的重新讀取先完成（避免注入的讀取失敗被它用掉）
     // 回到原學期，但課表讀取失敗（離線以外的暫時錯誤）
     await arm(page, 'read', 'unavailable', { only: 'slots' });
     await page.goto('/#/timetable/115-1');
