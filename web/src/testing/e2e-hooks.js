@@ -44,6 +44,7 @@ export function installTestHooks(config) {
   let kept = [];
   let fbRef = null;
   let todayOverride = null;
+  const verifiedHolidays = new Set();
   const io = { submit: 0, query: 0 };
 
   const merge = (list) => {
@@ -97,6 +98,8 @@ export function installTestHooks(config) {
     },
     uiSnapshot: () => (ui ? JSON.parse(JSON.stringify({ cache: Object.fromEntries(ui.cache ?? []), route: ui.route, rememberDevice: ui.rememberDevice })) : null),
     setToday(date) { todayOverride = date; },
+    /** 國定假日清單當作已核對（虛構的核對紀錄，只在測試建置；測試預覽與差異用） */
+    useVerifiedHolidays(year) { verifiedHolidays.add(String(year)); },
     disarm() { for (const k of Object.keys(armed)) armed[k] = []; },
     snapshot: () => session?.snapshot() ?? null,
     async probe() {
@@ -164,6 +167,11 @@ export function installTestHooks(config) {
     attachUi(u) { ui = u; },
     /** 測試建置的「今天」：有指定時用指定日期，否則交給正式的計算 */
     today: (fallback) => todayOverride ?? fallback(),
+    holidays: (year, builtin) => {
+      const list = builtin(year);
+      if (!list || !verifiedHolidays.has(String(year))) return list;
+      return { ...list, verified: true, checkedAt: '2026-12-02', sources: [{ title: 'E2E 測試用的虛構核對紀錄', url: '' }] };
+    },
     async signIn(fb, { rememberDevice }) {
       fbRef = fb;
       await fb.applyPersistence(rememberDevice);

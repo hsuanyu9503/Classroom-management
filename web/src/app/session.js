@@ -235,6 +235,21 @@ export function createSession({ platform, data, faults = null, options = {} }) {
     return entry;
   }
 
+  /** 來源仍是目前的工作階段：同一個帳號、同一次登入（epoch）、同一個空間，且可以送出（REV-033） */
+  function originValid(o) {
+    return !!o && !!current && state.phase === Phase.READY && !state.loggingOut
+      && o.epoch === current.epoch && o.uid === current.uid && o.workspaceId === state.workspaceId;
+  }
+  /** 開始送出前的檢查；回傳擋下的原因（null＝可以送出）。命令必須是來源帳號在來源空間的命令 */
+  function admit(origin, cmds) {
+    if (!origin) return 'no-origin';
+    if (!current || state.phase !== Phase.READY || state.loggingOut) return 'not-ready';
+    if (!originValid(origin)) return 'stale';
+    if (!online) return 'offline';
+    if (!cmds.length || cmds.some((c) => !c || c.principalId !== origin.uid || c.workspaceId !== origin.workspaceId)) return 'invalid';
+    return null;
+  }
+
   /** 開始新的操作前：同時只能有一個未解決的操作或序列（SPEC §4.3 第 2 點）；已結束的結果先移除 */
   function prepareSlot() {
     if (state.operations.some((e) => isSending(e.op) || needsAttention(e.op))) return false;
@@ -577,11 +592,25 @@ export function createSession({ platform, data, faults = null, options = {} }) {
     },
 
     /**
-     * 頁面的受控寫入（M4）：凍結的命令以一個操作送出，結果顯示在 P4。
-     * @returns {{ entry?: object, blocked?: string }} blocked：有未解決的操作（SPEC §4.3 第 2 點）或不在可操作的狀態
+     * 頁面準備送出時的來源（REV-033）：使用者按下的那一刻所屬的工作階段。之後的讀取、確認視窗返回時以 isOrigin 核對；
+     * startOperation／startSequence 只接受仍然有效的來源。不在可送出的狀態時為 null。
+     * @returns {{ uid: string, email: string|null, epoch: number, workspaceId: string, isAdmin: boolean } | null}
      */
-    startOperation(kind, label, cmd) {
-      if (!current || state.phase !== Phase.READY) return { blocked: 'not-ready' };
+    origin() {
+      if (!current || state.phase !== Phase.READY || state.loggingOut || !state.workspaceId) return null;
+      return Object.freeze({ uid: current.uid, email: state.user?.email ?? null, epoch: current.epoch, workspaceId: state.workspaceId, isAdmin: !!state.access?.isAdmin });
+    },
+    isOrigin: (o) => originValid(o),
+
+    /**
+     * 頁面的受控寫入（M4）：凍結的命令以一個操作送出，結果顯示在 P4。
+     * @param {{ origin: object }} o  origin：session.origin()（必填；REV-033）
+     * @returns {{ entry?: object, blocked?: string }} blocked：no-origin／not-ready／stale（來源已失效）／offline／
+     *   invalid（命令的操作者或空間與來源不同）／pending（有未解決的操作，SPEC §4.3 第 2 點）
+     */
+    startOperation(kind, label, cmd, { origin } = {}) {
+      const blocked = admit(origin, [cmd]);
+      if (blocked) return { blocked };
       if (!prepareSlot()) return { blocked: 'pending' };
       const entry = newOperation(kind, label, cmd);
       entry.op.send();
@@ -590,10 +619,11 @@ export function createSession({ platform, data, faults = null, options = {} }) {
 
     /**
      * 多步的受控寫入（多格課表、多筆日曆）：每一步各自凍結 operationId，逐步顯示結果（REV-012）。
-     * @param {{ key: string, command?: object, meta?: object }[]} steps
+     * @param {{ key: string, command: object, meta?: object }[]} steps
      */
-    startSequence(kind, label, steps, options = {}) {
-      if (!current || state.phase !== Phase.READY) return { blocked: 'not-ready' };
+    startSequence(kind, label, steps, { origin, ...options } = {}) {
+      const blocked = admit(origin, steps.map((x) => x.command));
+      if (blocked) return { blocked };
       if (!prepareSlot()) return { blocked: 'pending' };
       const entry = newSequence(kind, label, steps, options);
       entry.run();

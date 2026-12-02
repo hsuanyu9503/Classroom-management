@@ -213,7 +213,9 @@ test.describe('SPEC §5 第 6 項＋REV-011：課表、調課、日曆', () => {
     const { w } = await newTeacher(page, 'm4holiday');
     await setTerm(page);
     await page.goto('/#/settings/2026-10');
+    await page.evaluate(() => window.__cmTest.useVerifiedHolidays('115')); // 測試建置：虛構的核對紀錄（REV-039）
     await page.getByTestId('holiday-preview').click();
+    await expect(page.getByTestId('holiday-confirm')).toBeVisible(); // 預覽先讀取每一天目前的設定（REV-035）
     const boxes = page.locator('input[name=holiday]');
     const n = await boxes.count();
     expect(n).toBeGreaterThan(5);

@@ -25,6 +25,12 @@ async function switchTo(page, acct) {
   await settled(page);
 }
 
+/** 預覽中只留指定日期的勾選 */
+async function uncheckAllBut(page, keep) {
+  const values = await page.locator('input[name=holiday]:checked').evaluateAll((els) => els.map((e) => e.value));
+  for (const v of values) if (!keep.includes(v)) await page.locator(`input[name=holiday][value="${v}"]`).uncheck();
+}
+
 const days = async (w) => (await adminDb.collection(`workspaces/${w}/calendarDays`).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
 const fakeDay = (date, o) => ({
   date, type: 'makeup', makeupWeekday: 1, label: '補課（其他裝置）', status: 'active',
@@ -61,6 +67,7 @@ test.describe('REV-033：非同步準備中換帳號', () => {
     await page.goto('/#/settings/2026-12');
     await settled(page);
     await arm(page, 'read', 'hold', { only: 'calendarDay', after: true });
+    await page.evaluate(() => window.__cmTest.useVerifiedHolidays('115'));
     await page.getByTestId('holiday-preview').click();
     // 修正前：預覽不讀取，按確認才讀；修正後：預覽就讀取（暫停中，確認按鈕還沒出現）
     const confirm = page.getByTestId('holiday-confirm');
@@ -130,12 +137,71 @@ test.describe('REV-034：草稿不跨班級、日期、學期沿用', () => {
 });
 
 test.describe('REV-035：國定假日不覆蓋既有例外日', () => {
+  test('REV-039：尚未核對的學年度不能批次加入（只能逐日加入）', async ({ page }) => {
+    await newTeacher(page, 'r39');
+    await setTerm(page);
+    await page.goto('/#/settings/2026-11');
+    await settled(page);
+    await page.getByTestId('holiday-preview').click();
+    await expect(page.getByTestId('holiday-unverified')).toContainText('尚未與人事行政總處公告逐日核對');
+    await expect(page.getByTestId('holiday-confirm')).toHaveCount(0);
+    await expect(page.locator('.result-card')).toHaveCount(0);
+  });
+
+  test('相同設定略過、先前撤回的重新加入；只送出勾選的日期', async ({ page }) => {
+    const { w } = await newTeacher(page, 'r35c');
+    await setTerm(page);
+    await adminDb.doc(`workspaces/${w}/calendarDays/2026-10-10`).set(fakeDay('2026-10-10', { type: 'holiday', makeupWeekday: null, label: '國慶日', version: 2 }));
+    await adminDb.doc(`workspaces/${w}/calendarDays/2026-12-25`).set(fakeDay('2026-12-25', { type: null, makeupWeekday: null, label: null, status: 'removed', version: 3 }));
+    await page.goto('/#/settings/2026-11');
+    await settled(page);
+    await page.evaluate(() => window.__cmTest.useVerifiedHolidays('115'));
+    await page.getByTestId('holiday-preview').click();
+    await expect(page.locator('[data-holiday="2026-10-10"]')).toHaveAttribute('data-diff', 'same');
+    await expect(page.locator('[data-holiday="2026-10-10"] input')).toBeDisabled();
+    await expect(page.locator('[data-holiday="2026-12-25"]')).toHaveAttribute('data-diff', 'removed');
+    await expect(page.locator('[data-holiday="2026-12-25"] input')).toBeChecked();
+    // 只留 2026-12-25 一天
+    await uncheckAllBut(page, ['2026-12-25']);
+    await page.getByTestId('holiday-confirm').click();
+    await done(page);
+    const docs = await days(w);
+    expect(docs.map((x) => x.id).sort()).toEqual(['2026-10-10', '2026-12-25']);
+    expect(docs.find((x) => x.id === '2026-10-10').version).toBe(2); // 相同設定：沒有送出
+    const xmas = docs.find((x) => x.id === '2026-12-25');
+    expect([xmas.status, xmas.type, xmas.version]).toEqual(['active', 'holiday', 4]);
+  });
+
+  test('勾選「已有不同設定」：先確認差異；取消就不送出，確認後才覆蓋', async ({ page }) => {
+    const { w } = await newTeacher(page, 'r35d');
+    await setTerm(page);
+    await adminDb.doc(`workspaces/${w}/calendarDays/2026-09-25`).set(fakeDay('2026-09-25'));
+    await page.goto('/#/settings/2026-11');
+    await settled(page);
+    await page.evaluate(() => window.__cmTest.useVerifiedHolidays('115'));
+    await page.getByTestId('holiday-preview').click();
+    await uncheckAllBut(page, []);
+    await page.locator('[data-holiday="2026-09-25"] input').check();
+    await page.getByTestId('holiday-confirm').click();
+    const dlg = page.getByRole('dialog');
+    await expect(dlg).toContainText('2026-09-25「補課日（比照星期一）｜補課（其他裝置）」→「假日｜中秋節」');
+    await dlg.getByRole('button', { name: '返回' }).click();
+    await expect(page.locator('.result-card')).toHaveCount(0);
+    expect((await adminDb.doc(`workspaces/${w}/calendarDays/2026-09-25`).get()).data().version).toBe(7);
+    await page.getByTestId('holiday-confirm').click();
+    await page.getByRole('dialog').getByRole('button', { name: '確認覆蓋 1 天' }).click();
+    await done(page);
+    const d = (await adminDb.doc(`workspaces/${w}/calendarDays/2026-09-25`).get()).data();
+    expect([d.type, d.label, d.version]).toEqual(['holiday', '中秋節', 8]);
+  });
+
   test('其他月份的既有補課日：預覽顯示差異、預設不勾；確認後不被覆蓋', async ({ page }) => {
     const { w } = await newTeacher(page, 'r35a');
     await setTerm(page);
     await adminDb.doc(`workspaces/${w}/calendarDays/2026-09-25`).set(fakeDay('2026-09-25'));
     await page.goto('/#/settings/2026-11');
     await settled(page);
+    await page.evaluate(() => window.__cmTest.useVerifiedHolidays('115'));
     await page.getByTestId('holiday-preview').click();
     const row = page.locator('[data-holiday="2026-09-25"]');
     await expect(row).toHaveAttribute('data-diff', 'different');
@@ -153,6 +219,7 @@ test.describe('REV-035：國定假日不覆蓋既有例外日', () => {
     await setTerm(page);
     await page.goto('/#/settings/2026-11');
     await settled(page);
+    await page.evaluate(() => window.__cmTest.useVerifiedHolidays('115'));
     await page.getByTestId('holiday-preview').click();
     await expect(page.locator('[data-holiday="2026-10-10"]')).toHaveAttribute('data-diff', 'new');
     await adminDb.doc(`workspaces/${w}/calendarDays/2026-10-10`).set(fakeDay('2026-10-10', { type: 'event', makeupWeekday: null, label: '其他裝置的活動', version: 1 }));

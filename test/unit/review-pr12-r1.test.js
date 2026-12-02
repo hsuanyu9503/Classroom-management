@@ -115,3 +115,27 @@ describe('REV-040：送出限制', () => {
     await p;
   });
 });
+
+describe('REV-034：草稿沿用的判斷（ui/drafts.js）', async () => {
+  const { draftDecision, samePageIdentity } = await import('../../web/src/ui/drafts.js');
+  const f = (target, version, form = 'change-form') => ({ form, target, version });
+  it('同一目標、同一版本：沿用', () => assert.equal(draftDecision(f('2026-12-07', '3'), f('2026-12-07', '3')), 'restore'));
+  it('資料讀完之前填的草稿（pending）：沿用', () => assert.equal(draftDecision(f('2026-12', 'pending', 'day-form'), f('2026-12', 'a:1', 'day-form')), 'restore'));
+  it('同一目標、版本改變：不沿用並告知（不讓舊草稿搭配新版本送出）', () => assert.equal(draftDecision(f('W/C1', '3', 'class-settings-form'), f('W/C1', '4', 'class-settings-form')), 'drop'));
+  it('不同日期、班級、學期、月份：不沿用', () => {
+    assert.equal(draftDecision(f('2026-12-07', '0'), f('2026-12-08', '0')), 'none');
+    assert.equal(draftDecision(f('W/C1', '1', 'class-settings-form'), f('W/C2', '1', 'class-settings-form')), 'none');
+    assert.equal(draftDecision(f('115-1', '0', 'timetable-form'), f('115-2', '0', 'timetable-form')), 'none');
+  });
+  it('不同表單或沒有標示目標：不沿用', () => {
+    assert.equal(draftDecision(f('x', '0', 'a'), f('x', '0', 'b')), 'none');
+    assert.equal(draftDecision(f(undefined, '0'), f(undefined, '0')), 'none');
+  });
+  it('頁面身分：完整比對（路由含冒號也不會被截斷）', () => {
+    const id = (r) => `changes|3|ws_a|${JSON.stringify(r)}`;
+    assert.equal(samePageIdentity(id({ name: 'changes', date: '2026-12-07' }), id({ name: 'changes', date: '2026-12-08' })), false);
+    assert.equal(samePageIdentity(id({ name: 'changes', date: '2026-12-07' }), id({ name: 'changes', date: '2026-12-07' })), true);
+    assert.equal(samePageIdentity(null, id({})), false);
+    assert.equal(samePageIdentity('changes|3|ws_a|{}', 'changes|4|ws_a|{}'), false); // 不同工作階段
+  });
+});

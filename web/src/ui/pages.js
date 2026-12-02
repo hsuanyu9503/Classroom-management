@@ -5,6 +5,10 @@
 // - 寫入：一律是凍結的命令（commands.js），經 session.startOperation（單一）或 startSequence（多格課表、多筆日曆；
 //   REV-012 逐步結果）送出；結果顯示在 P4。同時只有一個未解決的操作（SPEC §4.3 第 2 點）。
 // - 權限由 Rules 決定；畫面只依讀到的內容顯示（SPEC §3 第 4 點）。
+// - 來源工作階段（REV-033）：每個送出入口在使用者按下時取得 session.origin()，命令一律以來源的帳號與空間組成；
+//   讀取或確認視窗返回後先核對來源仍有效，失效＝什麼都不做（不建立操作、不做 I/O、不影響新帳號的提示與額度）。
+// - 表單草稿（D-5、D-53、REV-034）：每個表單標示業務目標（data-target）與資料版本（data-version），
+//   app.js 只在同一頁、同一目標、同一版本重建時沿用老師未送出的內容。
 import * as C from '../data/commands.js';
 import { planSlotEdits } from '../data/timetable.js';
 import { ReadError, ReadFailure } from '../data/account.js';
@@ -14,9 +18,9 @@ import {
 } from '../data/workspace.js';
 import {
   DEFAULT_PERIODS, REASON_TEXT, activeTerms, addDays, attendable, isValidDate, isoWeekday, resolveDay, suggestTerm,
-  termFor, termProblem,
+  termFor, termProblem, todayInTaipei,
 } from '../data/calendar.js';
-import { holidaysFor } from '../data/holidays.js';
+import { HOLIDAY_KIND, holidaysFor as builtinHolidays } from '../data/holidays.js';
 import { h } from './dom.js';
 
 const ROLE = { homeroom_teacher: '導師班', subject_teacher: '科任班' };
@@ -32,7 +36,7 @@ const newClassId = () => `C-${globalThis.crypto.randomUUID().slice(0, 8)}`;
 /**
  * @param {{ session, win, ui, today: () => string, shell: { heading, operationsArea, failureText, viewInaccessible, render } }} o
  */
-export function createPages({ session, win, ui, today, shell }) {
+export function createPages({ session, win, ui, today, shell, holidays = builtinHolidays }) {
   const { heading, operationsArea, failureText, viewInaccessible } = shell;
   ui.cache = new Map();
   let version = 0;
@@ -42,8 +46,10 @@ export function createPages({ session, win, ui, today, shell }) {
   let recording = null;
 
   // ───────────── 讀取快取 ─────────────
-  let previewYear = null; // 國定假日預覽中的學年度（只在記憶體；重新讀取資料後清除）
-  function reset() { ui.cache = new Map(); version += 1; previewYear = null; }
+  let holidayPreview = null; // 國定假日預覽（只在記憶體；重新讀取資料後清除）：{ origin, year, status, token, items }
+  let previewN = 0;
+  function reset() { ui.cache = new Map(); version += 1; holidayPreview = null; }
+  const bump = () => { version += 1; shell.render(); };
   const changed = (key) => { if (pageDeps.has(key)) version += 1; };
   function handleReadFailure(err) {
     const e = err instanceof ReadError ? err : new ReadError(err);
@@ -78,13 +84,20 @@ export function createPages({ session, win, ui, today, shell }) {
     return entry;
   }
   const W = () => session.getState().workspaceId;
-  const actor = () => ({ uid: session.getState().user.uid, email: session.getState().user.email });
   const classesData = () => load(`classes:${W()}`, (db, hooks) => listClassDocs(db, W(), { hooks }));
   const termsData = () => load(`terms:${W()}`, (db, hooks) => readTerms(db, W(), { hooks }));
   const scheduleData = () => load(`schedule:${W()}`, (db, hooks) => readSchedule(db, W(), { hooks }));
-  const slotsData = (termId) => load(`slots:${termId}`, (db, hooks) => listSlots(db, W(), termId, { hooks }));
-  const changesData = (date) => load(`changes:${date}`, (db, hooks) => listChanges(db, W(), date, { hooks }));
-  const dayData = (date) => load(`day:${date}`, (db, hooks) => readCalendarDay(db, W(), date, { hooks }));
+  const slotsData = (termId) => load(`slots:${W()}:${termId}`, (db, hooks) => listSlots(db, W(), termId, { hooks }));
+  const changesData = (date) => load(`changes:${W()}:${date}`, (db, hooks) => listChanges(db, W(), date, { hooks }));
+  const dayData = (date) => load(`day:${W()}:${date}`, (db, hooks) => readCalendarDay(db, W(), date, { hooks }));
+  /** 資料版本的簽章（表單的 data-version；草稿只沿用到同一版本，REV-034） */
+  const sig = (docs) => (docs ?? []).map((x) => `${x.id ?? x.slotKey ?? x.date ?? x.period}:${x.version}`).sort().join(',') || '0';
+  /** 白名單的加入日期（台灣時間的日期；SPEC §4.1 M1） */
+  const addedDate = (ts) => {
+    const d = typeof ts?.toDate === 'function' ? ts.toDate() : null;
+    return d && !Number.isNaN(d.getTime()) ? todayInTaipei(d) : '—';
+  };
+  const target = (form, t, v) => { form.dataset.target = String(t); form.dataset.version = String(v); return form; };
   const all = (...xs) => {
     if (xs.some((x) => x.status === 'error')) return { status: 'error', failure: xs.find((x) => x.status === 'error').failure };
     if (xs.some((x) => x.status !== 'ok')) return { status: 'loading' };
@@ -109,15 +122,54 @@ export function createPages({ session, win, ui, today, shell }) {
       ...options.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value ?? '') }, t)));
   }
   const formError = (msg) => h('p', { className: 'notice notice-denied form-error', role: 'alert', 'data-testid': 'form-error' }, msg);
-  /** 送出結果：被擋下時說明（有尚未處理的操作） */
-  function started(r, form) {
-    if (r.blocked === 'pending') {
-      form.querySelector('.form-error')?.remove();
-      form.append(formError('還有尚未處理的送出結果（見上方），請先處理完再送出新的修改。'));
-      return false;
-    }
-    return !!r.entry;
+
+  // ───────────── 送出：來源工作階段與統一的限制（REV-033、REV-040） ─────────────
+  const BLOCKED_TEXT = {
+    pending: '還有尚未處理的送出結果（見上方），請先處理完再送出新的修改。',
+    preparing: '正在準備上一個送出，請稍候。',
+    offline: '目前離線，無法送出。恢復連線後再試。',
+    'not-ready': '目前無法送出：帳號確認中、登出中或已切換帳號。',
+    'no-origin': '目前無法送出：帳號確認中、登出中或已切換帳號。',
+    invalid: '無法送出：內容與目前的帳號不符，請重新讀取頁面。',
+  };
+  /** 被擋下的說明顯示在按下的地方（表單或那一列）；來源已失效（stale）＝畫面已屬於其他工作階段，不顯示 */
+  function showBlocked(host, reason) {
+    if (!host?.isConnected || !BLOCKED_TEXT[reason]) return;
+    host.querySelector(':scope > .form-error')?.remove();
+    host.append(formError(BLOCKED_TEXT[reason]));
   }
+  function started(r, host) {
+    if (r.entry) return true;
+    showBlocked(host, r.blocked);
+    return false;
+  }
+  let preparing = null; // 準備中（伺服器讀取或確認視窗）的來源：同時只有一個
+  /** 送出入口的第一步：取得來源；不能送出時說明原因並回傳 null */
+  function begin(host) {
+    host?.querySelector(':scope > .form-error')?.remove();
+    const o = session.origin();
+    if (!o) { showBlocked(host, 'not-ready'); return null; }
+    if (ui.offline) { showBlocked(host, 'offline'); return null; }
+    if (preparing && session.isOrigin(preparing)) { showBlocked(host, 'preparing'); return null; }
+    return o;
+  }
+  const alive = (o) => session.isOrigin(o);
+  const actorOf = (o) => ({ uid: o.uid, email: o.email });
+  const sendOp = (o, host, kind, label, cmd) => started(session.startOperation(kind, label, cmd, { origin: o }), host);
+  const sendSeq = (o, host, kind, label, steps, opts = {}) => started(session.startSequence(kind, label, steps, { origin: o, ...opts }), host);
+  /** 非同步的準備：期間不能開始另一個送出；fn 回來後由呼叫者以 alive(o) 核對來源 */
+  async function prepare(o, fn) {
+    preparing = o;
+    try { return await fn(); } finally { if (preparing === o) preparing = null; }
+  }
+  /** 來源工作階段的讀取（伺服器）；來源失效時讀取失敗也不影響目前的帳號（不觸發權限確認或額度提示） */
+  function readAs(o, fn) {
+    const { db, epoch, hooks } = session.context();
+    if (!db || epoch !== o.epoch) return Promise.reject(Object.assign(new Error('來源工作階段已結束'), { stale: true }));
+    return fn(db, hooks);
+  }
+  function readFailed(err, o) { return alive(o) && !err?.stale ? handleReadFailure(err) : null; }
+  const confirmAs = async (o, ...args) => (await prepare(o, () => shell.confirm(...args))) && alive(o);
   const submitDisabled = () => ui.offline;
   const nav = (page) => h('nav', { className: 'page-nav', 'aria-label': '頁面' },
     ...[
@@ -213,7 +265,7 @@ export function createPages({ session, win, ui, today, shell }) {
     // 學期清單讀完才顯示表單：讀取完成時重建畫面不會清掉老師已經填的內容
     if (t.status === 'loading') return panel('class-new', '建立班級', loading());
     const terms = t.status === 'ok' ? activeTerms(t.value) : [];
-    const form = h('form', { className: 'form', 'data-testid': 'class-form', novalidate: true });
+    const form = target(h('form', { className: 'form', 'data-testid': 'class-form', novalidate: true }), 'new', t.status === 'ok' ? t.value?.version ?? 0 : 'error');
     const name = textInput('name', '', { maxlength: 50, required: true, autocomplete: 'off' });
     const termId = textInput('termId', terms[0]?.termId ?? '', { list: 'term-options', placeholder: '例如 115-1', required: true });
     const roles = h('fieldset', { className: 'field' }, h('legend', {}, '我的角色'),
@@ -231,7 +283,8 @@ export function createPages({ session, win, ui, today, shell }) {
         h('a', { className: 'btn', href: '#/' }, '取消')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
+      const o = begin(form);
+      if (!o) return;
       const role = form.querySelector('input[name=teachingRole]:checked')?.value;
       const v = { name: name.value.trim(), termId: termId.value.trim(), subject: subject.value.trim() || null, teachingRole: role };
       const problem = !v.name || v.name.length > 50 ? '請輸入班級名稱（最多 50 字）'
@@ -239,8 +292,8 @@ export function createPages({ session, win, ui, today, shell }) {
           : role === 'subject_teacher' && !v.subject ? '科任班必須填寫科目'
             : v.subject && v.subject.length > 30 ? '科目最多 30 字' : null;
       if (problem) { form.append(formError(problem)); return; }
-      const cmd = C.classCreate({ actor: actor(), workspaceId: W(), classId: newClassId(), ...v });
-      if (started(session.startOperation('class.create', '建立班級', cmd), form)) form.reset();
+      const cmd = C.classCreate({ actor: actorOf(o), workspaceId: o.workspaceId, classId: newClassId(), ...v });
+      if (sendOp(o, form, 'class.create', '建立班級', cmd)) form.reset();
     });
     return panel('class-new', '建立班級', operationsArea(st), form);
   }
@@ -284,7 +337,7 @@ export function createPages({ session, win, ui, today, shell }) {
       return panel('class-settings', `${c.name}｜班級設定`, operationsArea(st), h('p', { className: 'notice' }, '這個班已封存，不能再修改。'),
         h('a', { className: 'btn', href: classHref(r.workspaceId, r.classId) }, '回到班級'));
     }
-    const form = h('form', { className: 'form', 'data-testid': 'class-settings-form', novalidate: true });
+    const form = target(h('form', { className: 'form', 'data-testid': 'class-settings-form', novalidate: true }), `${r.workspaceId}/${r.classId}`, c.version);
     const name = textInput('name', c.name, { maxlength: 50 });
     const termId = textInput('termId', c.termId);
     const subject = textInput('subject', c.subject ?? '', { maxlength: 30 });
@@ -297,21 +350,25 @@ export function createPages({ session, win, ui, today, shell }) {
         h('a', { className: 'btn', href: classHref(r.workspaceId, r.classId) }, '取消')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
+      const o = begin(form);
+      if (!o) return;
       const vals = { name: name.value.trim(), termId: termId.value.trim(), subject: subject.value.trim() || null };
       const problem = !vals.name ? '請輸入班級名稱' : !/^[0-9]{3}-[12]$/.test(vals.termId) ? '學期格式錯誤，例如 115-1'
         : c.teachingRole === 'subject_teacher' && !vals.subject ? '科任班必須填寫科目' : null;
       if (problem) { form.append(formError(problem)); return; }
-      started(session.startOperation('class.update', '修改班級', C.classUpdate({ actor: actor(), workspaceId: r.workspaceId, classId: r.classId, ...vals, expectedVersion: c.version })), form);
+      sendOp(o, form, 'class.update', '修改班級', C.classUpdate({ actor: actorOf(o), workspaceId: o.workspaceId, classId: r.classId, ...vals, expectedVersion: c.version }));
     });
-    const archive = h('button', {
+    const archiveBox = h('div', { className: 'actions' });
+    archiveBox.append(h('button', {
       type: 'button', className: 'btn btn-danger', disabled: submitDisabled(), 'data-testid': 'archive-class',
       onClick: async () => {
-        if (!(await shell.confirm('封存班級', `封存「${c.name}」之後，這個班不能再修改，課表中指向這個班的格子會標示「已封存」。確定要封存嗎？`, '確認封存'))) return;
-        started(session.startOperation('class.archive', '封存班級', C.classArchive({ actor: actor(), workspaceId: r.workspaceId, classId: r.classId, expectedVersion: c.version })), form);
+        const o = begin(archiveBox);
+        if (!o) return;
+        if (!(await confirmAs(o, '封存班級', `封存「${c.name}」之後，這個班不能再修改，課表中指向這個班的格子會標示「已封存」。確定要封存嗎？`, '確認封存'))) return;
+        sendOp(o, archiveBox, 'class.archive', '封存班級', C.classArchive({ actor: actorOf(o), workspaceId: o.workspaceId, classId: r.classId, expectedVersion: c.version }));
       },
-    }, '封存班級');
-    return panel('class-settings', `${c.name}｜班級設定`, operationsArea(st), form, h('h2', { className: 'section-title' }, '封存'), archive);
+    }, '封存班級'));
+    return panel('class-settings', `${c.name}｜班級設定`, operationsArea(st), form, h('h2', { className: 'section-title' }, '封存'), archiveBox);
   }
 
   // ───────────── S1 我的課表 ─────────────
@@ -343,7 +400,7 @@ export function createPages({ session, win, ui, today, shell }) {
     const termSel = select('termId', terms.map((x) => [x.termId, `${x.termId}｜${x.label}`]), termId, {
       onChange: (e) => { win.location.hash = `#/timetable/${encodeURIComponent(e.target.value)}`; },
     });
-    const form = h('form', { className: 'form', 'data-testid': 'timetable-form', novalidate: true });
+    const form = target(h('form', { className: 'form', 'data-testid': 'timetable-form', novalidate: true }), termId, `${sig(s.value)}|${sig(classes)}`);
     const table = h('table', { className: 'grid' },
       h('caption', {}, `${termId} 學期課表（每格選班級與科目；改完按「送出修改」）`),
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, '節次'), ...days.map((d) => h('th', { scope: 'col' }, `星期${WEEKDAY[d]}`)))),
@@ -373,7 +430,8 @@ export function createPages({ session, win, ui, today, shell }) {
       h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled(), 'data-testid': 'timetable-submit' }, '送出修改')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
+      const o = begin(form);
+      if (!o) return;
       const edits = [];
       for (const sel of form.querySelectorAll('select[data-slot]')) {
         const key = sel.dataset.slot;
@@ -390,8 +448,8 @@ export function createPages({ session, win, ui, today, shell }) {
       }
       if (!edits.length) { form.append(formError('沒有要送出的修改。')); return; }
       // 每一格一個獨立的受控寫入（REV-012）；確認時凍結 operationId 與 expectedVersion
-      const steps = planSlotEdits({ actor: actor(), workspaceId: W(), termId, edits });
-      started(session.startSequence('timetable', `修改課表（${edits.length} 格）`, steps, { stopOnFailure: false }), form);
+      const steps = planSlotEdits({ actor: actorOf(o), workspaceId: o.workspaceId, termId, edits });
+      sendSeq(o, form, 'timetable', `修改課表（${edits.length} 格）`, steps, { stopOnFailure: false });
     });
     return panel('timetable', '我的課表', operationsArea(st), field('學期', termSel), form,
       active.length ? null : h('p', { className: 'hint' }, '還沒有使用中的班級。先建立班級才能排課。'));
@@ -414,7 +472,7 @@ export function createPages({ session, win, ui, today, shell }) {
     const resolved = resolveDay(date, { terms: t.value, calendarDay: dayData(date).value, slots: s.value, changes, schedule: scheduleData().value, classes: classMap(classes) });
     const byPeriod = Object.fromEntries(changes.map((c) => [c.period, c]));
     const count = Math.max(resolved.periodCount ?? 0, ...Object.keys(byPeriod).map(Number), 1);
-    const form = h('form', { className: 'form', 'data-testid': 'change-form', novalidate: true });
+    const form = target(h('form', { className: 'form', 'data-testid': 'change-form', novalidate: true }), date, `${sig(changes)}|${sig(s.value)}`);
     const period = select('period', Array.from({ length: Math.max(count, 7) }, (_, i) => [i + 1, `第 ${i + 1} 節`]), 1);
     const action = select('action', Object.entries(ACTION), 'replace');
     const classSel = select('classId', [['', '（選擇班級）'], ...active.map((c) => [c.classId, c.name])], '');
@@ -425,7 +483,8 @@ export function createPages({ session, win, ui, today, shell }) {
     classSel.addEventListener('change', () => { const c = classes.find((x) => x.classId === classSel.value); if (c && !subject.value) subject.value = c.subject ?? ''; });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
+      const o = begin(form);
+      if (!o) return;
       const p = Number(period.value);
       const a = action.value;
       const cur = byPeriod[p];
@@ -434,19 +493,25 @@ export function createPages({ session, win, ui, today, shell }) {
         : { action: a, classId: classSel.value || null, subject: subject.value.trim() || null };
       if (a !== 'cancel' && (!v.classId || !v.subject)) { form.append(formError('請選擇班級並填寫科目')); return; }
       if (note.value.length > 100) { form.append(formError('備註最多 100 字')); return; }
-      started(session.startOperation('timetableChange.set', `調課（${date} 第 ${p} 節）`, C.timetableChangeSet({
-        actor: actor(), workspaceId: W(), date, period: p, ...v, note: note.value, status: 'active', expectedVersion: cur?.version ?? 0,
-      })), form);
+      sendOp(o, form, 'timetableChange.set', `調課（${date} 第 ${p} 節）`, C.timetableChangeSet({
+        actor: actorOf(o), workspaceId: o.workspaceId, date, period: p, ...v, note: note.value, status: 'active', expectedVersion: cur?.version ?? 0,
+      }));
     });
     const list = h('ul', { className: 'lesson-list', 'data-testid': 'change-list' },
-      ...changes.filter((c) => c.status === 'active').sort((a, b) => a.period - b.period).map((c) => h('li', {},
-        `第 ${c.period} 節｜${ACTION[c.action]}${c.classId ? `｜${classMap(classes)[c.classId]?.name ?? c.classId}｜${c.subject}` : ''}${c.note ? `｜${c.note}` : ''} `,
-        h('button', {
+      ...changes.filter((c) => c.status === 'active').sort((a, b) => a.period - b.period).map((c) => {
+        const li = h('li', {}, `第 ${c.period} 節｜${ACTION[c.action]}${c.classId ? `｜${classMap(classes)[c.classId]?.name ?? c.classId}｜${c.subject}` : ''}${c.note ? `｜${c.note}` : ''} `);
+        li.append(h('button', {
           type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `revert-${c.period}`,
-          onClick: () => session.startOperation('timetableChange.set', `撤回調課（${date} 第 ${c.period} 節）`, C.timetableChangeSet({
-            actor: actor(), workspaceId: W(), date, period: c.period, action: null, classId: null, subject: null, note: '', status: 'removed', expectedVersion: c.version,
-          })),
-        }, '撤回（回到學期課表）'))));
+          onClick: () => {
+            const o = begin(li);
+            if (!o) return;
+            sendOp(o, li, 'timetableChange.set', `撤回調課（${date} 第 ${c.period} 節）`, C.timetableChangeSet({
+              actor: actorOf(o), workspaceId: o.workspaceId, date, period: c.period, action: null, classId: null, subject: null, note: '', status: 'removed', expectedVersion: c.version,
+            }));
+          },
+        }, '撤回（回到學期課表）'));
+        return li;
+      }));
     return panel('changes', '調課', ...top, operationsArea(st),
       h('h2', { className: 'section-title' }, `${date}（星期${WEEKDAY[isoWeekday(date)]}）的實際課表`), dayBody(resolved),
       h('h2', { className: 'section-title' }, '這天的調課'), changes.some((c) => c.status === 'active') ? list : h('p', { className: 'empty' }, '這天沒有調課。'),
@@ -456,7 +521,7 @@ export function createPages({ session, win, ui, today, shell }) {
   // ───────────── S3 節次與日曆設定 ─────────────
   function scheduleForm(schedule) {
     const p = schedule?.periodsByWeekday ?? DEFAULT_PERIODS;
-    const form = h('form', { className: 'form', 'data-testid': 'schedule-form', novalidate: true });
+    const form = target(h('form', { className: 'form', 'data-testid': 'schedule-form', novalidate: true }), 'schedule', schedule?.version ?? 0);
     const rows = [1, 2, 3, 4, 5, 6, 7].map((d) => h('tr', {},
       h('th', { scope: 'row' }, `星期${WEEKDAY[d]}`),
       h('td', {}, select(`count:${d}`, [[0, '不上課'], ...Array.from({ length: 10 }, (_, i) => [i + 1, `${i + 1} 節`])], p[String(d)]?.count ?? 0, { 'aria-label': `星期${WEEKDAY[d]}節數` })),
@@ -468,7 +533,8 @@ export function createPages({ session, win, ui, today, shell }) {
     h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '儲存節次設定')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
+      const o = begin(form);
+      if (!o) return;
       const periodsByWeekday = {};
       for (let d = 1; d <= 7; d++) {
         const count = Number(form.querySelector(`select[name="count:${d}"]`).value);
@@ -476,14 +542,14 @@ export function createPages({ session, win, ui, today, shell }) {
         if (count > 0) periodsByWeekday[String(d)] = { count, amLastPeriod: Math.min(am, count) };
       }
       if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(review.value)) { form.append(formError('批改時間格式錯誤')); return; }
-      started(session.startOperation('schedule.update', '節次設定', C.scheduleUpdate({ actor: actor(), workspaceId: W(), periodsByWeekday, reviewTime: review.value, expectedVersion: schedule?.version ?? 0 })), form);
+      sendOp(o, form, 'schedule.update', '節次設定', C.scheduleUpdate({ actor: actorOf(o), workspaceId: o.workspaceId, periodsByWeekday, reviewTime: review.value, expectedVersion: schedule?.version ?? 0 }));
     });
     return form;
   }
 
   function termsSection(termsDoc) {
     const list = activeTerms(termsDoc);
-    const form = h('form', { className: 'form', 'data-testid': 'term-form', novalidate: true });
+    const form = target(h('form', { className: 'form', 'data-testid': 'term-form', novalidate: true }), 'terms', termsDoc?.version ?? 0);
     const termId = textInput('termId', '', { placeholder: '例如 115-2' });
     const start = h('input', { type: 'date', name: 'startDate', className: 'input' });
     const end = h('input', { type: 'date', name: 'endDateExclusive', className: 'input' });
@@ -500,114 +566,190 @@ export function createPages({ session, win, ui, today, shell }) {
       h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '儲存學期')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
+      const o = begin(form);
+      if (!o) return;
       const v = { termId: termId.value.trim(), startDate: start.value, endDateExclusive: end.value, label: label.value.trim() };
       const problem = termProblem(v, termsDoc); // 不重疊、≤ 200 天（D42-Q6；Rules 無法跨學期檢查）
       if (problem) { form.append(formError(problem)); return; }
-      started(session.startOperation('term.set', `學期 ${v.termId}`, C.termSet({ actor: actor(), workspaceId: W(), ...v, status: 'active', expectedVersion: termsDoc?.version ?? 0 })), form);
+      sendOp(o, form, 'term.set', `學期 ${v.termId}`, C.termSet({ actor: actorOf(o), workspaceId: o.workspaceId, ...v, status: 'active', expectedVersion: termsDoc?.version ?? 0 }));
     });
-    const items = h('ul', { className: 'lesson-list', 'data-testid': 'term-list' }, ...list.map((x) => h('li', {},
-      `${x.termId}｜${x.label}｜${x.startDate}～${addDays(x.endDateExclusive, -1)} `,
-      h('button', {
-        type: 'button', className: 'btn', disabled: submitDisabled(), onClick: () => {
-          termId.value = x.termId; start.value = x.startDate; end.value = x.endDateExclusive; label.value = x.label; termId.focus();
-        },
-      }, '修改'),
-      h('button', {
-        type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `remove-term-${x.termId}`,
-        onClick: async () => {
-          if (!(await shell.confirm('移除學期', `移除學期 ${x.termId} 後，這段日期不再算上課日（學期課表仍保留）。確定嗎？`, '確認移除'))) return;
-          session.startOperation('term.set', `移除學期 ${x.termId}`, C.termSet({ actor: actor(), workspaceId: W(), termId: x.termId, status: 'removed', expectedVersion: termsDoc.version }));
-        },
-      }, '移除'))));
+    const items = h('ul', { className: 'lesson-list', 'data-testid': 'term-list' }, ...list.map((x) => {
+      const li = h('li', {}, `${x.termId}｜${x.label}｜${x.startDate}～${addDays(x.endDateExclusive, -1)} `);
+      li.append(
+        h('button', {
+          type: 'button', className: 'btn', disabled: submitDisabled(), onClick: () => {
+            termId.value = x.termId; start.value = x.startDate; end.value = x.endDateExclusive; label.value = x.label; termId.focus();
+          },
+        }, '修改'),
+        h('button', {
+          type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `remove-term-${x.termId}`,
+          onClick: async () => {
+            const o = begin(li);
+            if (!o) return;
+            if (!(await confirmAs(o, '移除學期', `移除學期 ${x.termId} 後，這段日期不再算上課日（學期課表仍保留）。確定嗎？`, '確認移除'))) return;
+            sendOp(o, li, 'term.set', `移除學期 ${x.termId}`, C.termSet({ actor: actorOf(o), workspaceId: o.workspaceId, termId: x.termId, status: 'removed', expectedVersion: termsDoc.version }));
+          },
+        }, '移除'));
+      return li;
+    }));
     return h('section', {}, h('h2', { className: 'section-title' }, '學期'), list.length ? items : h('p', { className: 'empty' }, '還沒有設定學期。'), form);
   }
+
+  const dayText = (d) => `${DAY_TYPE[d.type] ?? d.type}${d.type === 'makeup' ? `（比照星期${WEEKDAY[d.makeupWeekday]}）` : ''}｜${d.label}`;
 
   function calendarSection(month) {
     const from = `${month}-01`;
     const [yy, mm] = month.split('-').map(Number);
     const to = mm === 12 ? `${yy + 1}-01-01` : `${yy}-${String(mm + 1).padStart(2, '0')}-01`;
-    const d = load(`calendar:${month}`, (db, hooks) => listCalendarDays(db, W(), from, to, { hooks }));
+    const d = load(`calendar:${W()}:${month}`, (db, hooks) => listCalendarDays(db, W(), from, to, { hooks }));
     const monthInput = h('input', { type: 'month', className: 'input', value: month, onChange: (e) => { if (/^\d{4}-\d{2}$/.test(e.target.value)) win.location.hash = `#/settings/${e.target.value}`; } });
-    const form = h('form', { className: 'form', 'data-testid': 'day-form', novalidate: true });
+    const days = d.status === 'ok' ? d.value : [];
+    const byDate = Object.fromEntries(days.map((x) => [x.date, x]));
+    // 資料還在讀取時填的草稿可以沿用（pending）；送出時一律以伺服器的現況比對，有既有設定就先確認（REV-034 第 5 點）
+    const form = target(h('form', { className: 'form', 'data-testid': 'day-form', novalidate: true }), month, d.status === 'ok' ? sig(days) : 'pending');
     const date = h('input', { type: 'date', name: 'date', className: 'input', value: from });
     const type = select('type', Object.entries(DAY_TYPE), 'holiday');
     const makeup = select('makeupWeekday', [1, 2, 3, 4, 5, 6, 7].map((x) => [x, `比照星期${WEEKDAY[x]}`]), 1);
     const label = textInput('label', '', { maxlength: 30 });
     form.append(field('日期', date), field('類型', type), field('補課日比照', makeup, '只有「補課日」需要'), field('名稱', label, '例如「國慶日」「運動會」'),
       h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '儲存這一天')));
-    const days = d.status === 'ok' ? d.value : [];
-    const byDate = Object.fromEntries(days.map((x) => [x.date, x]));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
-      const v = { date: date.value, type: type.value, makeupWeekday: type.value === 'makeup' ? Number(makeup.value) : null, label: label.value.trim() };
+      const o = begin(form);
+      if (!o) return;
+      // 送出的內容在按下時固定（REV-033）
+      const v = Object.freeze({ date: date.value, type: type.value, makeupWeekday: type.value === 'makeup' ? Number(makeup.value) : null, label: label.value.trim() });
       if (!isValidDate(v.date)) { form.append(formError('請選擇正確的日期')); return; }
       if (!v.label || v.label.length > 30) { form.append(formError('名稱必須是 1–30 字')); return; }
-      // 該月以外的日期：先讀那一天的版本（避免覆蓋）
-      const known = byDate[v.date];
-      const send = (cur) => started(session.startOperation('calendarDay.set', `日曆 ${v.date}`, C.calendarDaySet({ actor: actor(), workspaceId: W(), ...v, status: 'active', expectedVersion: cur?.version ?? 0 })), form);
-      if (v.date.slice(0, 7) === month) send(known);
-      else {
-        const { db, hooks } = session.context();
-        readCalendarDay(db, W(), v.date, { hooks }).then(send, (err) => { handleReadFailure(err); form.append(formError('無法讀取那一天的設定，請稍後再試。')); });
-      }
+      void prepare(o, async () => {
+        // 目前月份已讀過就用讀到的版本；其他月份或還在讀取：先讀那一天（伺服器）
+        let cur;
+        if (v.date.slice(0, 7) === month && d.status === 'ok') cur = byDate[v.date] ?? null;
+        else {
+          try { cur = await readAs(o, (db, hooks) => readCalendarDay(db, o.workspaceId, v.date, { hooks })); } catch (err) {
+            if (!alive(o)) return;
+            readFailed(err, o);
+            form.append(formError('無法讀取那一天的設定，請稍後再試。'));
+            return;
+          }
+        }
+        if (!alive(o)) return;
+        if (cur?.status === 'active' && !(cur.type === v.type && cur.makeupWeekday === v.makeupWeekday && cur.label === v.label)) {
+          const ok = await shell.confirm('覆蓋既有的設定', `${v.date} 目前是「${dayText(cur)}」，確定改成「${dayText(v)}」嗎？`, '確認覆蓋');
+          if (!ok || !alive(o)) return;
+        }
+        sendOp(o, form, 'calendarDay.set', `日曆 ${v.date}`, C.calendarDaySet({ actor: actorOf(o), workspaceId: o.workspaceId, ...v, status: 'active', expectedVersion: cur?.version ?? 0 }));
+      });
     });
     const active = days.filter((x) => x.status === 'active').sort((a, b) => a.date.localeCompare(b.date));
-    const list = h('ul', { className: 'lesson-list', 'data-testid': 'day-list' }, ...active.map((x) => h('li', {},
-      `${x.date}（星期${WEEKDAY[isoWeekday(x.date)]}）｜${DAY_TYPE[x.type]}${x.type === 'makeup' ? `（比照星期${WEEKDAY[x.makeupWeekday]}）` : ''}｜${x.label} `,
-      h('button', {
+    const list = h('ul', { className: 'lesson-list', 'data-testid': 'day-list' }, ...active.map((x) => {
+      const li = h('li', {}, `${x.date}（星期${WEEKDAY[isoWeekday(x.date)]}）｜${dayText(x)} `);
+      li.append(h('button', {
         type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `remove-day-${x.date}`,
-        onClick: () => session.startOperation('calendarDay.set', `撤回 ${x.date}`, C.calendarDaySet({ actor: actor(), workspaceId: W(), date: x.date, status: 'removed', expectedVersion: x.version })),
-      }, '撤回'))));
+        onClick: () => {
+          const o = begin(li);
+          if (!o) return;
+          sendOp(o, li, 'calendarDay.set', `撤回 ${x.date}`, C.calendarDaySet({ actor: actorOf(o), workspaceId: o.workspaceId, date: x.date, status: 'removed', expectedVersion: x.version }));
+        },
+      }, '撤回'));
+      return li;
+    }));
     return h('section', {}, h('h2', { className: 'section-title' }, '上課日曆（例外日）'),
       h('p', { className: 'hint' }, '週一到週五是上課日；只需要設定假日、停課、補課日與活動。'),
       field('月份', monthInput),
       d.status === 'loading' ? loading('日曆載入中…') : d.status === 'error' ? failed(d.failure) : (active.length ? list : h('p', { className: 'empty' }, '這個月沒有例外日。')),
-      form, holidayImport(byDate));
+      form, holidayImport());
   }
 
-  /** 國定假日：內建清單，預覽後由老師確認，逐筆以受控寫入建立（D42-Q2；REV-012 逐步結果） */
-  function holidayImport(byDate) {
+  // ───────────── 國定假日（D42-Q2、D-55；REV-035、REV-039） ─────────────
+  const DIFF_TEXT = { new: '新增', removed: '先前撤回，會重新加入', same: '已是相同設定，略過', different: '已有不同設定' };
+  function holidayDiff(x, cur) {
+    if (!cur) return 'new';
+    if (cur.status !== 'active') return 'removed';
+    if (cur.type === 'holiday' && cur.label === x.label) return 'same';
+    return 'different';
+  }
+
+  /** 預覽：讀取清單中每一天目前的伺服器資料，凍結版本；之後版本改變＝衝突（不在確認後重新讀取） */
+  function startPreview(box, year) {
+    const list = holidays(year);
+    if (!list || !list.verified) { holidayPreview = { year, status: 'unverified' }; bump(); return; }
+    const o = begin(box);
+    if (!o) return;
+    previewN += 1;
+    const token = previewN;
+    holidayPreview = { origin: o, year, status: 'loading', token };
+    bump();
+    void prepare(o, async () => {
+      let cur;
+      try {
+        cur = await readAs(o, (db, hooks) => Promise.all(list.days.map((x) => readCalendarDay(db, o.workspaceId, x.date, { hooks }))));
+      } catch (err) {
+        if (!alive(o) || holidayPreview?.token !== token) return;
+        holidayPreview = { origin: o, year, status: 'error', token, failure: readFailed(err, o) ?? ReadFailure.ERROR };
+        bump();
+        return;
+      }
+      if (!alive(o) || holidayPreview?.token !== token) return;
+      holidayPreview = {
+        origin: o, year, status: 'ok', token, list,
+        items: list.days.map((x, k) => Object.freeze({ ...x, cur: cur[k], diff: holidayDiff(x, cur[k]) })),
+      };
+      bump();
+    });
+  }
+
+  async function confirmHolidays(box, p) {
+    const o = begin(box);
+    if (!o) return;
+    if (o.epoch !== p.origin.epoch || o.workspaceId !== p.origin.workspaceId) return; // 預覽屬於其他工作階段
+    const picked = [...box.querySelectorAll('input[name=holiday]:checked')].map((i) => p.items.find((x) => x.date === i.value)).filter((x) => x && x.diff !== 'same');
+    if (!picked.length) { box.append(formError('沒有勾選要加入的日期。')); return; }
+    const over = picked.filter((x) => x.diff === 'different');
+    if (over.length) {
+      const text = `以下日期已有不同的設定，確認後會改成國定假日：${over.map((x) => `${x.date}「${dayText(x.cur)}」→「假日｜${x.label}」`).join('；')}`;
+      if (!(await confirmAs(o, '覆蓋既有的設定', text, `確認覆蓋 ${over.length} 天`))) return;
+    }
+    // 以預覽時讀到的版本凍結（之後被其他裝置修改＝該天衝突，不覆蓋）
+    const steps = picked.map((x) => ({
+      key: x.date,
+      command: C.calendarDaySet({ actor: actorOf(o), workspaceId: o.workspaceId, date: x.date, type: 'holiday', label: x.label, status: 'active', expectedVersion: x.cur?.version ?? 0 }),
+    }));
+    sendSeq(o, box, 'holidays', `加入國定假日（${steps.length} 天）`, steps, { stopOnFailure: false });
+  }
+
+  function holidayImport() {
     const t = termsData();
     const terms = t.status === 'ok' ? activeTerms(t.value) : [];
     const years = [...new Set(terms.map((x) => x.termId.split('-')[0]))];
-    // 用 form 包住：日曆讀完而重建畫面時，勾選狀態沿用（app.js 的表單內容沿用）
-    const box = h('form', { className: 'holiday-import', 'data-testid': 'holiday-import', novalidate: true });
-    box.addEventListener('submit', (e) => e.preventDefault());
     if (!years.length) return h('section', {}, h('h3', {}, '加入國定假日'), h('p', { className: 'hint' }, '先設定學期，才能加入該學年度的國定假日。'));
-    const year = select('year', years.map((y) => [y, `${y} 學年度`]), years[years.length - 1]);
-    const preview = h('div', {});
-    const show = () => {
-      previewYear = year.value;
-      const list = holidaysFor(year.value);
-      preview.replaceChildren(list.length
-        ? h('div', {},
-          h('p', { className: 'hint' }, '以下是內建清單，補假與彈性放假以行政院人事行政總處公告為準。勾選要加入的日期，按「確認加入」才會送出。'),
-          h('ul', { className: 'check-list' }, ...list.map((x) => h('li', {}, h('label', { className: 'radio' },
-            h('input', { type: 'checkbox', name: 'holiday', value: x.date, checked: !byDate[x.date] || byDate[x.date].status !== 'active' }),
-            `${x.date}（星期${WEEKDAY[isoWeekday(x.date)]}）${x.label}`)))),
-          h('div', { className: 'actions' }, h('button', {
-            type: 'button', className: 'btn btn-primary', disabled: submitDisabled(), 'data-testid': 'holiday-confirm',
-            onClick: async () => {
-              const picked = [...preview.querySelectorAll('input[name=holiday]:checked')].map((i) => list.find((x) => x.date === i.value));
-              if (!picked.length) return;
-              // 每一天先讀最新版本（伺服器），再凍結命令
-              const { db, hooks } = session.context();
-              let current;
-              try { current = await Promise.all(picked.map((x) => readCalendarDay(db, W(), x.date, { hooks }))); } catch (err) { handleReadFailure(err); return; }
-              const steps = picked.map((x, k) => ({
-                key: x.date,
-                command: C.calendarDaySet({ actor: actor(), workspaceId: W(), date: x.date, type: 'holiday', label: x.label, status: 'active', expectedVersion: current[k]?.version ?? 0 }),
-              }));
-              session.startSequence('holidays', `加入國定假日（${steps.length} 天）`, steps, { stopOnFailure: false });
-            },
-          }, '確認加入')))
-        : h('p', { className: 'hint' }, '這個學年度沒有內建清單，請逐日加入。'));
-    };
-    year.addEventListener('change', show);
-    box.append(h('h3', {}, '加入國定假日'), field('學年度', year), h('button', { type: 'button', className: 'btn', onClick: show, 'data-testid': 'holiday-preview' }, '預覽'), preview);
-    if (previewYear && years.includes(previewYear)) { year.value = previewYear; show(); }
+    const p = holidayPreview && (!holidayPreview.origin || alive(holidayPreview.origin)) && years.includes(holidayPreview.year) ? holidayPreview : null;
+    const current = p?.year ?? years[years.length - 1];
+    // 用 form 包住：勾選狀態只在同一份預覽（同一學年度、同一次讀取）重建時沿用
+    const box = target(h('form', { className: 'holiday-import', 'data-testid': 'holiday-import', novalidate: true }), current, p?.status === 'ok' ? `p${p.token}` : 'pending');
+    box.addEventListener('submit', (e) => e.preventDefault());
+    const year = select('year', years.map((y) => [y, `${y} 學年度`]), current, { onChange: () => { holidayPreview = null; bump(); } });
+    let body = null;
+    if (p?.status === 'unverified') body = h('p', { className: 'notice', 'data-testid': 'holiday-unverified' }, `${p.year} 學年度的內建清單尚未與人事行政總處公告逐日核對，不能批次加入；請在上方逐日加入。`);
+    else if (p?.status === 'loading') body = loading('讀取這些日期目前的設定…');
+    else if (p?.status === 'error') body = failed(p.failure);
+    else if (p?.status === 'ok') {
+      const src = p.list.sources.map((x) => x.title).join('、');
+      body = h('div', {},
+        h('p', { className: 'hint' }, `清單來源：${src}（核對日期 ${p.list.checkedAt}）。只列法定節日、補假與調整放假；學校自訂的行事曆請逐日加入。`),
+        h('p', { className: 'hint' }, '「已有不同設定」的日期預設不勾，勾選後會先確認再覆蓋。按「確認加入」才會送出。'),
+        h('ul', { className: 'check-list' }, ...p.items.map((x) => h('li', { dataset: { holiday: x.date, diff: x.diff } }, h('label', { className: 'radio' },
+          h('input', { type: 'checkbox', name: 'holiday', value: x.date, checked: x.diff === 'new' || x.diff === 'removed', disabled: x.diff === 'same' }),
+          `${x.date}（星期${WEEKDAY[isoWeekday(x.date)]}）${x.label}（${HOLIDAY_KIND[x.kind] ?? x.kind}）｜${DIFF_TEXT[x.diff]}`,
+          x.diff === 'different' ? h('span', { className: 'tag tag-warn' }, `目前：${dayText(x.cur)}`) : null)))),
+        h('div', { className: 'actions' }, h('button', {
+          type: 'button', className: 'btn btn-primary', disabled: submitDisabled(), 'data-testid': 'holiday-confirm',
+          onClick: () => { void confirmHolidays(box, p); },
+        }, '確認加入')));
+    }
+    box.append(h('h3', {}, '加入國定假日'), field('學年度', year),
+      h('div', { className: 'actions' }, h('button', { type: 'button', className: 'btn', disabled: submitDisabled(), onClick: () => startPreview(box, year.value), 'data-testid': 'holiday-preview' }, '預覽')),
+      body);
     return box;
   }
 
@@ -630,56 +772,62 @@ export function createPages({ session, win, ui, today, shell }) {
     if (s.status !== 'ok') return panel('users', '使用者名單', s.status === 'error' ? failed(s.failure) : loading());
     const me = st.user;
     const principalsByEmail = Object.fromEntries(p.value.map((x) => [x.email?.toLowerCase(), x]));
-    const adminHome = st.workspaceId;
     const rows = a.value.slice().sort((x, y) => x.id.localeCompare(y.id)).map((x) => {
       const pr = principalsByEmail[x.id];
       const isSelf = x.id === me.email?.toLowerCase();
-      const protectedAdmin = x.platformAdmin === true;
+      const protectedAdmin = x.platformAdmin === true; // D-38：平台管理者只能用本機管理程式處理
+      const cell = h('td', {});
+      // adminHome 一律取自來源（REV-033）
+      const act = (kind, label, make, confirmArgs) => async () => {
+        const o = begin(cell);
+        if (!o) return;
+        if (confirmArgs && !(await confirmAs(o, ...confirmArgs))) return;
+        sendOp(o, cell, kind, label, make(o));
+      };
+      cell.append(
+        x.status === 'active' && !isSelf && !protectedAdmin ? h('button', {
+          type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `revoke-${x.id}`,
+          onClick: act('allowlist.revoke', `撤銷 ${x.id}`, (o) => C.allowlistRevoke({ actor: actorOf(o), adminHome: o.workspaceId, email: x.id, expectedVersion: x.version }),
+            ['撤銷白名單', `撤銷 ${x.id} 後，這個帳號下一次讀寫就會被拒絕。確定嗎？`, '確認撤銷']),
+        }, '撤銷') : '',
+        x.status === 'revoked' && !protectedAdmin ? h('button', {
+          type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `readd-${x.id}`,
+          onClick: act('allowlist.add', `重新加入 ${x.id}`, (o) => C.allowlistAdd({ actor: actorOf(o), adminHome: o.workspaceId, email: x.id, note: x.note ?? '', expectedVersion: x.version })),
+        }, '重新加入') : '',
+        pr && pr.status === 'active' && !isSelf && !protectedAdmin ? h('button', {
+          type: 'button', className: 'btn btn-danger', disabled: submitDisabled(), 'data-testid': `disable-${x.id}`,
+          onClick: act('principal.disable', `停用 ${x.id}`, (o) => C.principalDisable({ actor: actorOf(o), adminHome: o.workspaceId, targetUid: pr.id, expectedVersion: pr.version }),
+            ['停用帳號', `停用 ${x.id} 後，這個帳號無法再使用本網站（資料保留）。確定嗎？`, '確認停用']),
+        }, '停用帳號') : '');
       return h('tr', { dataset: { email: x.id } },
         h('td', {}, x.id, protectedAdmin ? h('span', { className: 'tag' }, '平台管理者') : null),
         h('td', {}, x.status === 'active' ? '使用中' : '已撤銷'),
+        h('td', { 'data-testid': 'added-at' }, addedDate(x.addedAt)),
         h('td', {}, pr ? (pr.status === 'active' ? '已登入過' : '已停用') : '尚未登入'),
         h('td', {}, x.note ?? ''),
-        h('td', {},
-          x.status === 'active' && !isSelf && !protectedAdmin ? h('button', {
-            type: 'button', className: 'btn', disabled: submitDisabled(), 'data-testid': `revoke-${x.id}`,
-            onClick: async () => {
-              if (!(await shell.confirm('撤銷白名單', `撤銷 ${x.id} 後，這個帳號下一次讀寫就會被拒絕。確定嗎？`, '確認撤銷'))) return;
-              session.startOperation('allowlist.revoke', `撤銷 ${x.id}`, C.allowlistRevoke({ actor: actor(), adminHome, email: x.id, expectedVersion: x.version }));
-            },
-          }, '撤銷') : null,
-          x.status === 'revoked' && !protectedAdmin ? h('button', {
-            type: 'button', className: 'btn', disabled: submitDisabled(),
-            onClick: () => session.startOperation('allowlist.add', `重新加入 ${x.id}`, C.allowlistAdd({ actor: actor(), adminHome, email: x.id, note: x.note ?? '', expectedVersion: x.version })),
-          }, '重新加入') : null,
-          pr && pr.status === 'active' && !isSelf && !protectedAdmin ? h('button', {
-            type: 'button', className: 'btn btn-danger', disabled: submitDisabled(), 'data-testid': `disable-${x.id}`,
-            onClick: async () => {
-              if (!(await shell.confirm('停用帳號', `停用 ${x.id} 後，這個帳號無法再使用本網站（資料保留）。確定嗎？`, '確認停用'))) return;
-              session.startOperation('principal.disable', `停用 ${x.id}`, C.principalDisable({ actor: actor(), adminHome, targetUid: pr.id, expectedVersion: pr.version }));
-            },
-          }, '停用帳號') : null));
+        cell);
     });
-    const form = h('form', { className: 'form', 'data-testid': 'allowlist-form', novalidate: true });
+    const form = target(h('form', { className: 'form', 'data-testid': 'allowlist-form', novalidate: true }), 'allowlist', sig(a.value));
     const email = h('input', { type: 'email', name: 'email', className: 'input', autocomplete: 'off' });
     const note = textInput('note', '', { maxlength: 200 });
     form.append(field('Google 帳號 email', email), field('備註', note, '最多 200 字'),
       h('div', { className: 'actions' }, h('button', { type: 'submit', className: 'btn btn-primary', disabled: submitDisabled() }, '加入白名單')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      form.querySelector('.form-error')?.remove();
+      const o = begin(form);
+      if (!o) return;
       const em = email.value.trim().toLowerCase();
       if (!EMAIL.test(em) || em.length > 254) { form.append(formError('請輸入正確的 email')); return; }
       if (note.value.length > 200) { form.append(formError('備註最多 200 字')); return; }
       const exists = a.value.find((x) => x.id === em);
       if (exists?.status === 'active') { form.append(formError('這個帳號已在白名單中')); return; }
       if (exists?.platformAdmin) { form.append(formError('平台管理者只能用本機管理程式恢復（D-38）')); return; }
-      if (started(session.startOperation('allowlist.add', `加入 ${em}`, C.allowlistAdd({ actor: actor(), adminHome, email: em, note: note.value, expectedVersion: exists?.version ?? 0 })), form)) form.reset();
+      if (sendOp(o, form, 'allowlist.add', `加入 ${em}`, C.allowlistAdd({ actor: actorOf(o), adminHome: o.workspaceId, email: em, note: note.value, expectedVersion: exists?.version ?? 0 }))) form.reset();
     });
     return panel('users', '使用者名單', operationsArea(st),
       h('p', { className: 'hint' }, '這裡只管理誰可以使用本網站；看不到任何老師的班級資料（D-06）。'),
       h('div', { className: 'table-scroll' }, h('table', { className: 'grid', 'data-testid': 'allowlist' },
-        h('thead', {}, h('tr', {}, ...['帳號', '白名單', '帳號狀態', '備註', '動作'].map((x) => h('th', { scope: 'col' }, x)))),
+        h('thead', {}, h('tr', {}, ...['帳號', '白名單', '加入日期', '帳號狀態', '備註', '動作'].map((x) => h('th', { scope: 'col' }, x)))),
         h('tbody', {}, ...rows))),
       h('h2', { className: 'section-title' }, '新增'), form);
   }
@@ -689,8 +837,11 @@ export function createPages({ session, win, ui, today, shell }) {
   function view(st, r) {
     const ops = st.operations.map((e) => e.id).join(',');
     const k = (name) => `p:${name}:${JSON.stringify(r)}:${version}:${ops}:${ui.offline}:${st.access?.isAdmin}`;
+    // 頁面身分（REV-034）：與重建版本分開；同一個工作階段、同一個空間、同一個完整路由才是同一頁
+    const identity = `${name0(r)}|${session.context().epoch}|${W()}|${JSON.stringify(r)}`;
     const rec = (name, build) => ({
       key: k(name),
+      identity,
       node: () => {
         recording = new Set();
         try { return build(); } finally { pageDeps = recording; recording = null; }
@@ -707,6 +858,8 @@ export function createPages({ session, win, ui, today, shell }) {
       default: return rec('home', () => viewHome(st));
     }
   }
+
+  function name0(r) { return r.name ?? 'home'; }
 
   /** 帳號列的班級切換：自己空間的班級（讀取中或失敗時為 null） */
   function classList() {

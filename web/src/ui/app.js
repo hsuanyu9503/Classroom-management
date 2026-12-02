@@ -8,6 +8,7 @@ import { QUOTA_MESSAGE } from './result-model.js';
 import { createResultCard } from './result-card.js';
 import { createSequenceCard } from './sequence-card.js';
 import { createPages } from './pages.js';
+import { draftDecision, samePageIdentity } from './drafts.js';
 import { h, replaceChildren } from './dom.js';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -44,7 +45,7 @@ export function hadPendingBeforeReload(win = window) {
  * @param {{ session: ReturnType<import('../app/session.js').createSession>, win?: Window, afterReload?: boolean }} o
  *   afterReload：重新整理前有未確認或進行中的操作（SPEC §4.3 第 5 點：說明先前的結果無法自動確認）
  */
-export function mountApp({ session, win = window, afterReload = false, today = () => todayInTaipei() }) {
+export function mountApp({ session, win = window, afterReload = false, today = () => todayInTaipei(), holidays }) {
   const doc = win.document;
   const main = doc.getElementById('main');
   const accountSlot = doc.getElementById('account-slot');
@@ -62,6 +63,7 @@ export function mountApp({ session, win = window, afterReload = false, today = (
   };
   const cards = new Map(); // operationId → card
   let screenKey = null;
+  let screenIdentity = null; // 目前畫面的頁面身分（REV-034）
   let logoutDialog = null; // { close: () => void }
 
   // ───────────── 讀取（只屬於目前的工作階段；pages.js 的快取） ─────────────
@@ -392,22 +394,24 @@ export function mountApp({ session, win = window, afterReload = false, today = (
       }
       case Phase.READY: {
         const v = pages.view(st, ui.route);
-        return { key: `${v.key}:${st.justActivated}`, node: v.node };
+        return { key: `${v.key}:${st.justActivated}`, node: v.node, identity: v.identity };
       }
       default: return { key: st.phase, node: () => h('p', {}, '') };
     }
   }
 
-  // ───────────── 重建畫面時沿用表單內容 ─────────────
+  // ───────────── 重建畫面時沿用表單草稿（D-5、D-53；REV-034，判斷見 drafts.js） ─────────────
   const CONTROLS = 'form[data-testid] input, form[data-testid] select, form[data-testid] textarea';
+  const formOf = (el) => el?.closest?.('form[data-testid]') ?? null;
   function controlId(el) {
-    const form = el?.closest?.('form[data-testid]');
-    if (!form || !el.matches('input, select, textarea')) return null;
+    const form = formOf(el);
+    if (!form || !form.dataset.target || !el.matches('input, select, textarea')) return null;
     const tag = el.dataset.slot ?? el.dataset.subject ?? '';
     const which = el.dataset.slot !== undefined ? 'slot' : el.dataset.subject !== undefined ? 'subject' : '';
     const opt = el.type === 'radio' || el.type === 'checkbox' ? el.value : '';
-    return `${form.dataset.testid}|${el.name}|${which}:${tag}|${opt}`;
+    return `${form.dataset.testid}|${form.dataset.target}|${el.name}|${which}:${tag}|${opt}`;
   }
+  const formDesc = (form) => ({ form: form.dataset.testid, target: form.dataset.target, version: form.dataset.version });
   const isCheck = (el) => el.type === 'radio' || el.type === 'checkbox';
   const edited = (el) => (isCheck(el) ? el.checked !== el.defaultChecked
     : el.tagName === 'SELECT' ? [...el.options].some((o) => o.selected !== o.defaultSelected)
@@ -416,18 +420,25 @@ export function mountApp({ session, win = window, afterReload = false, today = (
     const m = new Map();
     for (const el of root.querySelectorAll(CONTROLS)) {
       const id = controlId(el);
-      if (id && edited(el)) m.set(id, isCheck(el) ? el.checked : el.value);
+      if (id && edited(el)) m.set(id, { value: isCheck(el) ? el.checked : el.value, desc: formDesc(formOf(el)) });
     }
     return m;
   }
   function restoreValues(root, typed, focusedId) {
+    const dropped = new Set();
     for (const el of root.querySelectorAll(CONTROLS)) {
       const id = controlId(el);
       if (!id) continue;
-      if (typed.has(id)) {
-        if (isCheck(el)) el.checked = typed.get(id); else el.value = typed.get(id);
-      }
-      if (id === focusedId) el.focus({ preventScroll: true });
+      const saved = typed.get(id);
+      const decision = saved ? draftDecision(saved.desc, formDesc(formOf(el))) : 'none';
+      if (decision === 'restore') {
+        if (isCheck(el)) el.checked = saved.value; else el.value = saved.value;
+      } else if (decision === 'drop') dropped.add(formOf(el));
+      if (id === focusedId && decision !== 'drop') el.focus({ preventScroll: true });
+    }
+    for (const form of dropped) {
+      form.prepend(h('p', { className: 'notice notice-unknown', role: 'status', 'data-testid': 'draft-dropped' },
+        '這份資料已有更新，畫面顯示的是最新內容；你先前還沒送出的內容沒有套用，請確認後重新填寫。'));
     }
   }
 
@@ -437,6 +448,7 @@ export function mountApp({ session, win = window, afterReload = false, today = (
     let keepTyped = true;
     if (ui.epoch !== session.context().epoch) {
       keepTyped = false;
+      ui.opPhase.clear(); // 前一個工作階段的操作不再追蹤（REV-042）
       // 工作階段改變（隔離或開始）：畫面資料全部清空（SPEC §4.2 第 5 點）
       const ended = ui.epoch !== null && !st.user;
       ui.epoch = session.context().epoch;
@@ -459,6 +471,7 @@ export function mountApp({ session, win = window, afterReload = false, today = (
       if (ui.opPhase.get(e.id) && ui.opPhase.get(e.id) !== 'ready' && phase === 'ready' && e.kind !== 'bootstrap') finished = true;
       ui.opPhase.set(e.id, phase);
     }
+    for (const id of [...ui.opPhase.keys()]) if (!st.operations.some((e) => e.id === id)) ui.opPhase.delete(id); // 已移除的操作不累積（REV-042）
     if (finished && st.phase === Phase.READY) { resetData(); keepTyped = false; }
     // D-43：回到登入頁（登出、被動結束、換帳號）時「常用裝置」一律重設為不勾（REV-025）
     const signInPhase = st.phase === Phase.SIGNED_OUT || st.phase === Phase.SIGNING_IN;
@@ -476,9 +489,10 @@ export function mountApp({ session, win = window, afterReload = false, today = (
     if (v.key !== screenKey) {
       const hadFocusInMain = main.contains(doc.activeElement) && doc.activeElement !== main;
       const focusedCard = [...cards.values()].find((c) => c.el.contains(doc.activeElement));
-      const samePage = screenKey && screenKey.split(':').slice(0, 3).join(':') === v.key.split(':').slice(0, 3).join(':');
+      const samePage = samePageIdentity(screenIdentity, v.identity);
       const firstScreen = screenKey === null || screenKey === 'starting';
       screenKey = v.key;
+      screenIdentity = v.identity ?? null;
       const typed = samePage && keepTyped ? typedValues(main) : null;
       const focusedId = samePage ? controlId(doc.activeElement) : null;
       replaceChildren(main, v.node());
@@ -510,7 +524,7 @@ export function mountApp({ session, win = window, afterReload = false, today = (
 
   ui.opPhase = new Map();
   pages = createPages({
-    session, win, ui, today,
+    session, win, ui, today, ...(holidays ? { holidays } : {}),
     shell: { heading, operationsArea, failureText, viewInaccessible, render: () => render(), confirm: confirmDialog },
   });
   render();

@@ -17,18 +17,18 @@ describe('startOperation', () => {
     const h = harness({ plan: { 'class.update': [{ status: SubmitStatus.UNKNOWN, code: 'unavailable' }] } });
     h.emit(A);
     await until(() => h.session.getState().phase === Phase.READY);
-    const { entry } = h.session.startOperation('class.update', '修改班級', rename());
+    const { entry } = h.session.startOperation('class.update', '修改班級', rename(), { origin: h.session.origin() });
     await until(() => entry.op.getState().status === SubmitStatus.UNKNOWN);
-    assert.deepEqual(h.session.startOperation('class.update', '修改班級', rename()), { blocked: 'pending' });
+    assert.deepEqual(h.session.startOperation('class.update', '修改班級', rename(), { origin: h.session.origin() }), { blocked: 'pending' });
     await entry.op.query();
-    const next = h.session.startOperation('class.update', '修改班級', rename());
+    const next = h.session.startOperation('class.update', '修改班級', rename(), { origin: h.session.origin() });
     assert.ok(next.entry);
     assert.equal(h.session.getState().operations.length, 1); // 已結束的結果先移除
   });
 
   it('不在 READY：不送出', async () => {
     const h = harness();
-    assert.deepEqual(h.session.startOperation('x', 'x', rename()), { blocked: 'not-ready' });
+    assert.deepEqual(h.session.startOperation('x', 'x', rename(), { origin: h.session.origin() }), { blocked: 'no-origin' }); // 不在 READY：沒有來源
   });
 });
 
@@ -37,12 +37,12 @@ describe('startSequence（REV-012）', () => {
     const h = harness({ plan: { '1-2': [{ status: SubmitStatus.UNKNOWN, code: 'unavailable' }], '1-3': [{ status: SubmitStatus.CONFLICT, code: 'VERSION_CONFLICT' }] } });
     h.emit(A);
     await until(() => h.session.getState().phase === Phase.READY);
-    const { entry } = h.session.startSequence('timetable', '修改課表', edits(['1-1', '1-2', '1-3']));
+    const { entry } = h.session.startSequence('timetable', '修改課表', edits(['1-1', '1-2', '1-3']), { origin: h.session.origin() });
     await until(() => entry.op.getState().phase === 'ready' && entry.op.getState().snapshot.steps.every((s) => s.status !== 'pending'));
     const snap = entry.op.getState().snapshot;
     assert.deepEqual(snap.steps.map((s) => s.status), [SubmitStatus.COMPLETED, SubmitStatus.UNKNOWN, SubmitStatus.CONFLICT]);
     assert.equal(entry.op.getState().status, SubmitStatus.UNKNOWN); // 不得整體顯示成功
-    assert.deepEqual(h.session.startOperation('x', 'x', rename()), { blocked: 'pending' });
+    assert.deepEqual(h.session.startOperation('x', 'x', rename(), { origin: h.session.origin() }), { blocked: 'pending' });
     await entry.run();
     assert.deepEqual(entry.op.getState().snapshot.steps.map((s) => s.status), [SubmitStatus.COMPLETED, SubmitStatus.COMPLETED, SubmitStatus.CONFLICT]);
     assert.deepEqual(h.io(), ['submit:1:1-1', 'submit:1:1-2', 'submit:1:1-3', 'query:1:1-2']); // 衝突的格子不重送
@@ -53,7 +53,7 @@ describe('startSequence（REV-012）', () => {
     const h = harness({ plan: { '1-2': [{ status: SubmitStatus.UNKNOWN, code: 'unavailable' }] } });
     h.emit(A);
     await until(() => h.session.getState().phase === Phase.READY);
-    const { entry } = h.session.startSequence('timetable', '修改課表', edits(['1-1', '1-2']));
+    const { entry } = h.session.startSequence('timetable', '修改課表', edits(['1-1', '1-2']), { origin: h.session.origin() });
     await until(() => entry.op.getState().phase === 'ready' && entry.op.getState().status === SubmitStatus.UNKNOWN);
     const ids = entry.op.getState().snapshot.steps.map((s) => s.command.operationId);
     h.emit(null); // 被動結束
@@ -73,7 +73,7 @@ describe('startSequence（REV-012）', () => {
     const h = harness({ plan: { '1-1': [{ status: SubmitStatus.UNKNOWN, code: 'unavailable' }] } });
     h.emit(A);
     await until(() => h.session.getState().phase === Phase.READY);
-    const { entry } = h.session.startSequence('timetable', '修改課表', edits(['1-1']));
+    const { entry } = h.session.startSequence('timetable', '修改課表', edits(['1-1']), { origin: h.session.origin() });
     await until(() => entry.op.getState().phase === 'ready' && entry.op.getState().status === SubmitStatus.UNKNOWN);
     h.emit(B);
     await until(() => h.session.getState().phase === Phase.READY && h.session.getState().user.uid === 'uid-b');
