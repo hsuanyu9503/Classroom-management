@@ -128,3 +128,12 @@ test.describe('姓名比對方案 B：所有入口一致辨識、保留原始姓
     await expect(row(page, 1)).toHaveAttribute('data-status', 'new');
   });
 });
+
+test.describe('預覽畫面不顯示多餘的文字', () => {
+  test('沒有數字學號警告、可以匯入時：預覽表單沒有「null」字樣', async ({ page }) => {
+    const t = await teacherWithClass(page, 'r2null');
+    await pasteImport(page, t.importUrl, '1\t測試辛（虛構）');
+    await expect(page.getByTestId('import-confirm')).toBeEnabled();
+    await expect(page.getByTestId('import-preview-form')).not.toContainText('null');
+  });
+});
