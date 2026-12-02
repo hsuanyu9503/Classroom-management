@@ -628,10 +628,28 @@ export function createSession({ platform, data, faults = null, options = {} }) {
      * 多步的受控寫入（多格課表、多筆日曆）：每一步各自凍結 operationId，逐步顯示結果（REV-012）。
      * @param {{ key: string, command: object, meta?: object }[]} steps
      */
-    startSequence(kind, label, steps, { origin, ...options } = {}) {
-      const blocked = admit(origin, steps.map((x) => x.command));
+    startSequence(kind, label, steps, { origin, scope, ...options } = {}) {
+      // 每一步送出前才凍結的序列（M5 名冊匯入，REV-010）：開始時還沒有命令，改為核對宣告的範圍（scope），
+      // 並在每一步凍結後再核對命令屬於來源（帳號與空間）；不屬於＝這一步錯誤，不送出
+      const frozenLater = typeof options.freeze === 'function';
+      const blocked = admit(origin, frozenLater ? [scope ? { principalId: scope.principalId, workspaceId: scope.workspaceId } : null] : steps.map((x) => x.command));
       if (blocked) return { blocked };
+      if (frozenLater && steps.some((x) => x.command)) return { blocked: 'invalid' };
       if (!prepareSlot()) return { blocked: 'pending' };
+      if (frozenLater) {
+        const freeze = options.freeze;
+        options = {
+          ...options,
+          freeze: async (step, ctx) => {
+            const r = await freeze(step, ctx);
+            const c = r?.command;
+            if (c && (c.principalId !== origin.uid || c.workspaceId !== origin.workspaceId)) {
+              return { status: SubmitStatus.ERROR, code: 'COMMAND_NOT_FROM_ORIGIN' };
+            }
+            return r;
+          },
+        };
+      }
       const entry = newSequence(kind, label, steps, options);
       entry.run();
       return { entry };
