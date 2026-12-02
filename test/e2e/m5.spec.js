@@ -94,37 +94,41 @@ test.describe('D-44：沒有學號時逐筆由老師判斷', () => {
 });
 
 test.describe('REV-010：分批、部分完成與安全續傳', () => {
-  test('9 人 3 批，第 2 批回應遺失 → 逐批顯示 → 查詢並續傳只查詢第 2 批 → 名冊與來源一致、沒有重複', async ({ page }) => {
+  // PR #15 REV-046（負責人方案 A）預期變更：第 2 批結果不明時第 3 批不開始；續傳先以原 operationId 查詢第 2 批，再送出第 3 批
+  test('9 人 3 批，第 2 批回應遺失 → 第 3 批不開始 → 查詢並續傳先查詢第 2 批、再送出第 3 批 → 名冊與來源一致、沒有重複', async ({ page }) => {
     const t = await teacherWithClass(page, 'm5lost');
     await pasteImport(page, t.importUrl, lines(9));
     await arm(page, 'submit', 'loseResponse', { skip: 1 });
     await page.getByTestId('import-confirm').click();
     const c = card(page);
     await expect(c.locator('li[data-step="batch-2"]')).toHaveAttribute('data-status', 'unknown');
-    await expect(c.locator('li[data-step="batch-3"]')).toHaveAttribute('data-status', 'completed');
+    await expect(c).not.toHaveAttribute('data-status', 'sending');
+    await expect(c.locator('li[data-step="batch-3"]')).toHaveAttribute('data-status', 'pending');
     await expect(c).not.toHaveAttribute('data-status', 'completed');
     const before = await io(page);
     await c.getByRole('button', { name: '查詢並續傳' }).click();
     await expect(c).toHaveAttribute('data-status', 'completed');
     const after = await io(page);
-    expect(after.submit).toBe(before.submit);
-    expect(after.query).toBe(before.query + 1);
+    expect(after.submit).toBe(before.submit + 1); // 只有第 3 批
+    expect(after.query).toBe(before.query + 1); // 第 2 批以原 operationId 查詢
     expect(await rosterVersion(t.w, t.c)).toBe(3);
     expect((await enrollments(t.w, t.c)).length).toBe(9);
     expect(new Set((await students(t.w)).map((x) => x.studentNumber)).size).toBe(9);
   });
 
-  test('預覽之後其他裝置占用了第 2 批的座號：第 2 批衝突（不送出），第 1、3 批完成；不重複', async ({ page }) => {
+  // PR #15 REV-046（負責人方案 A）預期變更：第 2 批衝突後第 3 批不送出（原本第 3 批會完成）
+  test('預覽之後其他裝置占用了第 2 批的座號：第 2 批衝突（不送出），第 3 批不開始；不重複', async ({ page }) => {
     const t = await teacherWithClass(page, 'm5seat');
     await pasteImport(page, t.importUrl, lines(9));
     await otherDevice(t.w, t.c, 6);
     await page.getByTestId('import-confirm').click();
     const c = card(page);
-    await expect(c.locator('li[data-step="batch-3"]')).toHaveAttribute('data-status', 'completed');
     await expect(c.locator('li[data-step="batch-2"]')).toHaveAttribute('data-status', 'conflict');
+    await expect(c).not.toHaveAttribute('data-status', 'sending');
     await expect(c.locator('li[data-step="batch-1"]')).toHaveAttribute('data-status', 'completed');
+    await expect(c.locator('li[data-step="batch-3"]')).toHaveAttribute('data-status', 'pending');
     const seats = (await enrollments(t.w, t.c)).map((e) => e.seatNo).sort((a, b) => a - b);
-    expect(seats).toEqual([1, 2, 3, 4, 6, 9]);
+    expect(seats).toEqual([1, 2, 3, 4, 6]);
   });
 
   test('第 1 批送出時名冊版本被其他裝置改變：第 1 批版本衝突、沒有寫入', async ({ page }) => {
@@ -155,7 +159,8 @@ test.describe('REV-010：分批、部分完成與安全續傳', () => {
 });
 
 test.describe('REV-020：每個名冊寫入入口的座號檢查', () => {
-  test('手動新增：頁面讀取後座號被其他裝置占用 → 送出前的伺服器檢查擋下（衝突、不建立）', async ({ page }) => {
+  // PR #15 REV-045 預期變更：手動新增先讀伺服器的最新名冊再比對，座號被占用在送出前就擋下（原本是送出序列後衝突）
+  test('手動新增：頁面讀取後座號被其他裝置占用 → 送出前的伺服器讀取擋下（不送出、不建立）', async ({ page }) => {
     const t = await teacherWithClass(page, 'm5add');
     await page.goto(t.roster);
     await settled(page);
@@ -163,8 +168,13 @@ test.describe('REV-020：每個名冊寫入入口的座號檢查', () => {
     const f = page.getByTestId('roster-add-form');
     await f.getByLabel('座號').fill('3');
     await f.getByLabel('姓名').fill('手動新增（虛構）');
+    const before = await io(page);
     await f.getByRole('button', { name: '新增' }).click();
-    await expect(card(page).locator('li[data-step="batch-1"]')).toHaveAttribute('data-status', 'conflict');
+    // 最新名冊中座號 3 已有學生（D-44：沒有學號時先詢問）；選「不同的學生」後，座號被占用而擋下
+    await page.getByRole('dialog').getByRole('button', { name: '是不同的學生，新增' }).click();
+    await expect(f).toContainText('這個座號已有其他學生');
+    await expect(card(page)).toHaveCount(0);
+    expect((await io(page)).submit).toBe(before.submit);
     expect((await enrollments(t.w, t.c)).length).toBe(1);
   });
 

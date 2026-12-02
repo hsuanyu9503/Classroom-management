@@ -22,6 +22,7 @@ const STEP = {
   error: '× 無法送出（網站錯誤，沒有寫入）',
   unknown: '? 尚未確認',
   unknown_forbidden: '? 尚未確認（目前無法存取）',
+  cancelled: '未送出（已結束這次匯入，沒有寫入）',
 };
 // 送出前檢查的原因（M5 名冊；PR #15 REV-045、REV-050）。只列名冊的檢查碼，其他命令的步驟文字不變
 const CODE_TEXT = {
@@ -30,7 +31,7 @@ const CODE_TEXT = {
   NUMBER_AMBIGUOUS: '學號在現有資料中屬於多位學生，無法判斷',
   IDENTITY_CHANGED: '名冊已變更：出現新的同名學生或候選學生有變動，需要重新預覽並確認',
 };
-const TONE = { completed: 'done', conflict: 'conflict', forbidden: 'denied', mismatch: 'denied', error: 'denied', unknown: 'unknown', unknown_forbidden: 'unknown' };
+const TONE = { completed: 'done', cancelled: 'conflict', conflict: 'conflict', forbidden: 'denied', mismatch: 'denied', error: 'denied', unknown: 'unknown', unknown_forbidden: 'unknown' };
 const REREAD = {
   loading: '正在重新讀取最新內容…',
   ok: '已重新讀取最新內容，畫面是目前伺服器上的資料。',
@@ -52,10 +53,14 @@ const REREAD = {
  * | 沒有未解決的步驟，有 MISMATCH                         | （無重試、無關閉，請重新整理頁面）（＋重新讀取）  |
  * | 沒有未解決的步驟，沒有 MISMATCH                       | 關閉（＋重新讀取）                               |
  *
+ * 可以結束的序列（abandonable，只有名冊的保守停止；PR #15 REV-046）另外：
+ * | 沒有結果不明的步驟、有等待送出／尚未送出的步驟         | ＋結束這次匯入；已有失敗的步驟時不顯示「查詢並續傳」（依序停止，續傳不會送出）|
+ * M4 的序列（課表、國定假日）不是 abandonable，動作不變。
+ *
  * 實際 I/O 由 M2 sequence.js 決定：已完成、衝突、未獲允許、不一致、錯誤的步驟一律跳過（不重送）；
  * 「查詢並續傳」對尚未確認的步驟先以原 operationId 查詢收據。
  */
-export function sequenceModel(s, { label, restored = false, reread = null, rereadPending = 0, rereadTotal = 0 }) {
+export function sequenceModel(s, { label, restored = false, reread = null, rereadPending = 0, rereadTotal = 0, abandonable = false }) {
   const snap = s.snapshot;
   const sending = s.phase !== 'ready';
   const has = (st) => snap.steps.some((x) => x.status === st);
@@ -68,11 +73,14 @@ export function sequenceModel(s, { label, restored = false, reread = null, rerea
   if (!sending) {
     if (lockedOut && !restored) actions.push(['reauth', '重新登入']); // 既有 P4 契約：只有重新登入
     else {
+      // 名冊依序停止：前面有失敗的步驟時，續傳不會送出任何批次，所以不提供（REV-046）
+      const halted = abandonable && snap.failed > 0 && snap.unresolved === 0;
       if (open > 0) {
-        actions.push(['resume', '查詢並續傳']);
+        if (!halted) actions.push(['resume', '查詢並續傳']);
         if (snap.unresolved > 0 && !lockedOut) actions.push(['resend-unconfirmed', '重新送出未確認的項目']);
         if (lockedOut) actions.push(['reauth', '重新登入']);
       }
+      if (abandonable && snap.unresolved === 0 && snap.pending + snap.notSent > 0) actions.push(['abandon', '結束這次匯入']);
       if (open === 0 && !has(SubmitStatus.MISMATCH)) actions.push(['close', '關閉']);
       if (has(SubmitStatus.CONFLICT) || has(SubmitStatus.FORBIDDEN)) actions.push(['reread', '重新讀取']);
     }
@@ -82,6 +90,12 @@ export function sequenceModel(s, { label, restored = false, reread = null, rerea
   if (lockedOut && !restored) body.push('有項目的結果尚未確認，而且目前無法存取。請以同一個帳號重新登入；原本的操作與送出紀錄會保留，登入後可以查詢結果。');
   else if (snap.unresolved > 0) body.push('「尚未確認」的項目可能已完成，也可能沒有。請先「查詢並續傳」；查不到時才會重新送出同一操作，不會重複修改。');
   if (snap.failed > 0) body.push('衝突、未獲允許、不一致或錯誤的項目沒有寫入，也不會重送。衝突時請按「重新讀取」看最新內容，再決定是否重新修改。');
+  if (!sending && abandonable && snap.pending + snap.notSent > 0) {
+    body.push(snap.unresolved > 0
+      ? '名冊依序送出：後面的批次要等「尚未確認」的批次查詢到結果後才會送出。'
+      : '名冊依序送出：後面的批次已暫停，沒有送出。可以按「結束這次匯入」，再以最新名冊重新匯入剩下的學生；已完成的學生與收據會保留，不會重建。');
+  }
+  if (snap.cancelled > 0) body.push('這次匯入已結束：未送出的批次沒有寫入。請重新匯入剩下的學生，已完成的學生會顯示為已在名冊。');
   if (has(SubmitStatus.MISMATCH)) {
     body.push(open > 0
       ? '「不一致」是網站的錯誤：不一致的項目不會重送，也不會自動重試；其他尚未確認的項目仍可「查詢並續傳」。處理完後請重新整理頁面；如果持續發生，請聯絡管理者。'
@@ -118,7 +132,7 @@ export function createSequenceCard(entry, { offline, onAction, reread = () => nu
     // reread()：{ state, pending, total, href }（pages.reread；由命令的實際目標判斷）
     const info = reread() ?? {};
     const r = typeof info === 'string' ? { state: info } : info;
-    const m = sequenceModel(entry.op.getState(), { label: entry.label, restored: entry.restored, reread: r.state ?? null, rereadPending: r.pending ?? 0, rereadTotal: r.total ?? 0 });
+    const m = sequenceModel(entry.op.getState(), { label: entry.label, restored: entry.restored, reread: r.state ?? null, rereadPending: r.pending ?? 0, rereadTotal: r.total ?? 0, abandonable: !!entry.abandonable });
     const back = m.rereadText && r.state === 'elsewhere' && r.href
       ? { href: r.href, text: r.pending < r.total ? '前往尚未重新讀取的頁面' : '回到原頁面' } : null;
     const key = JSON.stringify({ ...m, off: offline(), back });

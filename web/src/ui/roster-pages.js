@@ -63,7 +63,8 @@ export function createRosterPages(x) {
       step.meta.items.map((i) => i.studentNumber), step.meta.items.filter((i) => Array.isArray(i.identity)).map((i) => i.displayName), { hooks })),
   });
   const sendImport = (o, host, c, label, plan, source) => sendSeq(o, host, 'roster', label, rosterSteps(plan), {
-    scope: { principalId: o.uid, workspaceId: o.workspaceId }, freeze: freezerFor(o, c, source), stopOnFailure: false, targets: rosterTarget(o, c),
+    // 名冊依序送出：第一個未完成的批次停住後面所有批次（M2 名冊契約；PR #15 REV-046 負責人方案 A）；可由老師結束
+    scope: { principalId: o.uid, workspaceId: o.workspaceId }, freeze: freezerFor(o, c, source), stopOnFailure: true, abandonable: true, targets: rosterTarget(o, c),
   });
   /** 完整名冊 → planRosterImport 的 existing（結束的在籍不算；停用的學生也比對姓名，D-44） */
   const existingOf = (full) => full.enrollments.filter((e) => e.status !== 'ended').map((e) => ({

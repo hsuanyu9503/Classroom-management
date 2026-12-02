@@ -97,9 +97,19 @@ export function mountApp({ session, win = window, afterReload = false, today = (
     else if (id === 'reread') { if (entry.kind === 'bootstrap') session.retryCheck(); else rereadAll(); }
     else if (id === 'resume') entry.run();
     else if (id === 'resend-unconfirmed') entry.run({ resendUnconfirmed: true });
+    else if (id === 'abandon') void abandonSequence(entry);
     else if (id === 'close') {
       if (session.dismissOperation(entry.id)) { cards.get(entry.id)?.destroy(); cards.delete(entry.id); render(); main.focus(); }
     }
+  }
+
+  /** 結束名冊匯入（PR #15 REV-046）：老師確認後，未送出的批次不再送出；已完成的保留 */
+  async function abandonSequence(entry) {
+    const s = entry.op.getState().snapshot;
+    const ok = await confirmDialog('結束這次匯入',
+      `已完成 ${s.completed} 批，會保留（含收據）。還沒送出的 ${s.pending + s.notSent} 批不會送出，也沒有寫入。結束後請以最新名冊重新匯入剩下的學生。確定結束嗎？`,
+      '確認結束', { danger: false });
+    if (ok && entry.abandon()) render();
   }
 
   /** 確認對話框（Escape／返回＝取消，焦點回到原按鈕；帳號改變時自動取消） */

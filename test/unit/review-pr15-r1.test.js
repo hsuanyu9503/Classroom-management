@@ -238,3 +238,106 @@ describe('REV-050：同一個學號對應到多位不同的學生（既有資料
     }
   });
 });
+
+describe('REV-046：名冊保守停止與結束這次匯入（負責人方案 A）；M4 的序列不變', async () => {
+  const { createSequence, StepStatus } = await import('../../web/src/data/sequence.js');
+  const { sequenceStatus } = await import('../../web/src/app/session.js');
+  const { sequenceModel } = await import('../../web/src/ui/sequence-card.js');
+  const steps = (n) => Array.from({ length: n }, (_, k) => ({ key: `batch-${k + 1}`, meta: { k } }));
+  const seq = (results, stopOnFailure = true) => {
+    let i = 0;
+    return createSequence(steps(results.length), {
+      stopOnFailure,
+      freeze: async (s) => ({ command: { operationId: `op-${s.key}`, intent: {} } }),
+      submit: async () => results[i++],
+      query: async () => ({ status: SubmitStatus.COMPLETED, receipt: { currentVersion: 1 } }),
+    });
+  };
+  const actionsOf = (st, abandonable) => sequenceModel({ phase: 'ready', status: sequenceStatus(st), quota: false, snapshot: st }, { label: '匯入', abandonable }).actions.map(([id]) => id);
+  const C = { status: SubmitStatus.COMPLETED, receipt: { currentVersion: 1 } };
+
+  it('CONFLICT／FORBIDDEN／ERROR／MISMATCH：後面的批次不開始；可以結束（不顯示無效的續傳）', async () => {
+    for (const bad of [SubmitStatus.CONFLICT, SubmitStatus.FORBIDDEN, SubmitStatus.ERROR, SubmitStatus.MISMATCH]) {
+      const s = seq([C, { status: bad }, C]);
+      const st = await s.run();
+      assert.deepEqual(st.steps.map((x) => x.status), ['completed', bad, 'pending'], bad);
+      const acts = actionsOf(st, true);
+      assert.ok(acts.includes('abandon'), bad);
+      assert.ok(!acts.includes('resume'), bad);
+      assert.equal(s.abandon(), true);
+      const after = s.getState();
+      assert.deepEqual(after.steps.map((x) => x.status), ['completed', bad, 'cancelled']);
+      assert.equal(after.steps[0].command.operationId, 'op-batch-1'); // 已完成的命令與收據保留
+      assert.notEqual(sequenceStatus(after), SubmitStatus.COMPLETED); // 不假裝完成
+      assert.equal(after.steps[2].command, null); // 從未凍結
+    }
+  });
+  it('UNKNOWN：後面的批次不開始；不能結束（先以原 operationId 查詢）；查詢完成後才送出後面的批次', async () => {
+    const s = seq([C, { status: SubmitStatus.UNKNOWN, code: 'unavailable' }, C]);
+    const st = await s.run();
+    assert.deepEqual(st.steps.map((x) => x.status), ['completed', 'unknown', 'pending']);
+    assert.equal(s.abandon(), false);
+    assert.ok(!actionsOf(st, true).includes('abandon'));
+    const done = await s.run();
+    assert.deepEqual(done.steps.map((x) => x.status), ['completed', 'completed', 'completed']);
+  });
+  it('NOT_SENT（凍結前讀取失敗）：可以續傳重新準備，也可以結束', async () => {
+    let fail = true;
+    const s = createSequence(steps(2), {
+      stopOnFailure: true,
+      freeze: async (x) => { if (x.key === 'batch-1' && fail) { fail = false; throw Object.assign(new Error('x'), { code: 'unavailable' }); } return { command: { operationId: `op-${x.key}`, intent: {} } }; },
+      submit: async () => C, query: async () => C,
+    });
+    const st = await s.run();
+    assert.deepEqual(st.steps.map((x) => x.status), ['not_sent', 'pending']);
+    assert.deepEqual(actionsOf(st, true), ['resume', 'abandon']);
+    assert.deepEqual((await s.run()).steps.map((x) => x.status), ['completed', 'completed']);
+  });
+  it('結束只影響從未凍結的步驟；執行中不能結束；結束後沒有未解決的項目（不阻擋新的操作）', async () => {
+    const s = seq([{ status: SubmitStatus.CONFLICT }, C]);
+    const p = s.run();
+    assert.equal(s.abandon(), false); // 執行中
+    await p;
+    assert.equal(s.abandon(), true);
+    assert.equal(s.abandon(), false); // 已經結束
+    assert.equal(sequenceStatus(s.getState()), SubmitStatus.CONFLICT);
+    const s2 = seq([C, C]);
+    await s2.run();
+    assert.equal(s2.abandon(), false); // 沒有未送出的步驟
+    assert.equal(StepStatus.CANCELLED, 'cancelled');
+  });
+  it('只有結束的步驟（沒有失敗）：整體是 cancelled（不是完成），可以關閉', async () => {
+    const s = createSequence(steps(2), { stopOnFailure: true, freeze: async () => { throw Object.assign(new Error('x'), { code: 'unavailable' }); }, submit: async () => C, query: async () => C });
+    await s.run();
+    assert.equal(s.abandon(), true);
+    assert.equal(sequenceStatus(s.getState()), 'cancelled');
+    assert.deepEqual(actionsOf(s.getState(), true), ['close']);
+  });
+  it('M4（課表、國定假日：abandonable=false、stopOnFailure=false）：獨立步驟繼續；沒有「結束這次匯入」；動作與之前相同', async () => {
+    const s = seq([C, { status: SubmitStatus.CONFLICT }, C], false);
+    const st = await s.run();
+    assert.deepEqual(st.steps.map((x) => x.status), ['completed', 'conflict', 'completed']);
+    assert.deepEqual(actionsOf(st, false), ['close', 'reread']);
+    const u = seq([C, { status: SubmitStatus.UNKNOWN, code: 'unavailable' }, C], false);
+    assert.deepEqual(actionsOf(await u.run(), false), ['resume', 'resend-unconfirmed']);
+  });
+  it('工作階段：結束只在所屬的工作階段；換成 B 後不能結束 A 的序列', async () => {
+    const h = harness({ plan: { 'roster.add': [{ status: SubmitStatus.CONFLICT, code: 'VERSION_CONFLICT' }] } });
+    await readyAs(h, A);
+    const { entry } = start(h, A, planRosterImport({ rows: rows(5), existing: [] }), (step, ctx) => ctx.read(async () => empty()), { abandonable: true });
+    await settled(entry);
+    assert.deepEqual(entry.op.getState().snapshot.steps.map((x) => x.status), ['conflict', 'pending']);
+    await readyAs(h, B);
+    assert.equal(entry.abandon(), false);
+    const h2 = harness({ plan: { 'roster.add': [{ status: SubmitStatus.CONFLICT, code: 'VERSION_CONFLICT' }] } });
+    await readyAs(h2, A);
+    const r = start(h2, A, planRosterImport({ rows: rows(5), existing: [] }), (step, ctx) => ctx.read(async () => empty()), { abandonable: true });
+    await settled(r.entry);
+    assert.equal(r.entry.abandon(), true);
+    // 結束後不再阻擋新的操作（原本 pending 會使整體成為「尚未確認」而卡住）
+    assert.ok(h2.session.startSequence('roster', '匯入', rosterSteps(planRosterImport({ rows: rows(1), existing: [] })), {
+      origin: h2.session.origin(), scope: { principalId: A.uid, workspaceId: wsOf(A) }, stopOnFailure: true,
+      freeze: rosterBatchFreezer({ actor: { uid: A.uid, email: A.email }, workspaceId: wsOf(A), classId: 'C1', source: 'import', readRoster: (s, ctx) => ctx.read(async () => empty()) }),
+    }).entry);
+  });
+});

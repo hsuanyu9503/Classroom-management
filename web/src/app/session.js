@@ -54,6 +54,9 @@ export const Transition = Object.freeze({
 
 /** 送出被 Rules 拒絕：重新確認帳號（SPEC §4.2 第 4 點） */
 const DENIED = new Set([SubmitStatus.FORBIDDEN, SubmitStatus.UNKNOWN_FORBIDDEN]);
+// 送出前的讀取被拒（步驟尚未送出；PR #15 REV-047）：與送出被拒一樣重新確認自己的帳號
+const PERMISSION_CODES = new Set(['permission-denied', 'unauthenticated']);
+const deniedStep = (x) => DENIED.has(x.status) || (x.status === 'not_sent' && PERMISSION_CODES.has(x.code));
 const UNRESOLVED = new Set([SubmitStatus.UNKNOWN, SubmitStatus.UNKNOWN_FORBIDDEN]);
 /** 建立個人空間確定沒有寫入的結果：可以讓使用者建立新的操作再試一次 */
 const DEFINITELY_NOT_WRITTEN = new Set([SubmitStatus.FORBIDDEN, SubmitStatus.CONFLICT, SubmitStatus.ERROR]);
@@ -100,6 +103,8 @@ export function sequenceStatus(snap) {
   if (snap.steps.some((x) => x.status === SubmitStatus.FORBIDDEN)) return SubmitStatus.FORBIDDEN;
   if (snap.steps.some((x) => x.status === SubmitStatus.ERROR)) return SubmitStatus.ERROR;
   if (snap.steps.some((x) => x.status === SubmitStatus.CONFLICT)) return SubmitStatus.CONFLICT;
+  // 使用者結束了這個序列（REV-046）：其餘步驟沒有送出；不是完成，也不再需要處理
+  if (snap.steps.some((x) => x.status === 'cancelled')) return 'cancelled';
   if (snap.steps.every((x) => x.status === SubmitStatus.COMPLETED)) return SubmitStatus.COMPLETED;
   return SubmitStatus.UNKNOWN; // 不認得的步驟狀態：不當成完成
 }
@@ -166,7 +171,7 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       if (s.quota) set({ quota: true });
       else emit();
       if (s.phase !== OperationPhase.READY) return;
-      const denied = entry.seq ? s.snapshot.steps.some((x) => DENIED.has(x.status)) : DENIED.has(s.status);
+      const denied = entry.seq ? s.snapshot.steps.some(deniedStep) : DENIED.has(s.status);
       if (entry.kind === 'bootstrap' && s.status === SubmitStatus.COMPLETED) {
         // 完成後重新讀取（SPEC §4.3：依重新讀取的實際結果顯示）
         void runCheck({ justActivated: true });
@@ -200,9 +205,10 @@ export function createSession({ platform, data, faults = null, options = {} }) {
    * 隔離、收尾、保留、重新綁定與退役的規則因此一體適用（REV-013-R3：未完成的序列同帳號重新登入時保留並續傳，
    * 換帳號或登出時捨棄）。
    */
-  function newSequence(kind, label, steps, { stopOnFailure = false, freeze } = {}) {
+  function newSequence(kind, label, steps, { stopOnFailure = false, freeze, abandonable = false } = {}) {
     seqN += 1;
-    const entry = { id: `seq-${seqN}`, kind, label, op: null, seq: null, uid: current.uid, epoch: current.epoch, closed: false, restored: false };
+    // abandonable：可以由使用者結束（名冊的保守停止，REV-046）；M4 的序列沒有這個動作
+    const entry = { id: `seq-${seqN}`, kind, label, op: null, seq: null, uid: current.uid, epoch: current.epoch, closed: false, restored: false, abandonable: !!abandonable };
     const subs = new Set();
     let running = null;
     const adapter = {
@@ -248,6 +254,13 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       running = entry.seq.run(opts).finally(() => { running = null; notify(); });
       notify();
       return running;
+    };
+    /** 結束這個序列（REV-046）：只在所屬的工作階段、沒有執行中時；未凍結的步驟不再送出 */
+    entry.abandon = () => {
+      if (!entry.abandonable || running || !bound(entry)) return false;
+      const ok = entry.seq.abandon();
+      notify();
+      return ok;
     };
     set({ operations: [...state.operations, entry] });
     watch(entry);
