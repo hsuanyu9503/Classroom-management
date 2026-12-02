@@ -194,3 +194,26 @@ describe('下一個上課日（D-15、D-20）', () => {
     assert.equal(nextSchoolDay('2027-01-20', (d) => resolveDay(d, { terms: { terms: {} } })), null);
   });
 });
+
+describe('0 節（D-54：維持 D-42 的日曆判斷，0 節仍是上課日；PR #12 REV-038）', () => {
+  const zeroMon = { periodsByWeekday: { 2: { count: 7, amLastPeriod: 4 }, 3: { count: 4, amLastPeriod: 4 }, 4: { count: 7, amLastPeriod: 4 }, 5: { count: 7, amLastPeriod: 4 } } };
+  it('平日 0 節：仍是上課日、periodCount 0；既有的格子全部標示超過、不可點名、不從結果消失', () => {
+    const r = resolveDay(MON, ctx({ schedule: zeroMon }));
+    assert.equal(r.schoolDay, true);
+    assert.equal(r.reason, null);
+    assert.equal(r.periodCount, 0);
+    assert.equal(r.lessons.length, 3);
+    assert.ok(r.lessons.every((l) => l.overflow && !attendable(l)));
+  });
+
+  it('下一個上課日：0 節的平日仍算上課日（不跳過）', () => {
+    const info = (d) => resolveDay(d, ctx({ schedule: zeroMon }));
+    assert.equal(nextSchoolDay('2026-12-04', info), MON); // 星期五 → 下一個星期一（0 節）
+  });
+
+  it('封存班級在 0 節的日子：同時標示封存與超過', () => {
+    const fri = resolveDay('2026-12-11', ctx({ schedule: { periodsByWeekday: {} } }));
+    assert.equal(fri.lessons[0].archived, true);
+    assert.equal(fri.lessons[0].overflow, true);
+  });
+});

@@ -139,3 +139,55 @@ describe('REV-034：草稿沿用的判斷（ui/drafts.js）', async () => {
     assert.equal(samePageIdentity('changes|3|ws_a|{}', 'changes|4|ws_a|{}'), false); // 不同工作階段
   });
 });
+
+describe('REV-036：序列的結果（ui/sequence-card.js sequenceModel）', async () => {
+  const { sequenceModel } = await import('../../web/src/ui/sequence-card.js');
+  const { sequenceStatus } = await import('../../web/src/app/session.js');
+  const OP = (n) => `0000000${n}-0000-4000-8000-000000000000`;
+  const step = (key, status, extra = {}) => ({ key, status, command: { operationId: OP(key.slice(-1)) }, result: null, meta: null, ...extra });
+  const state = (steps, phase = 'ready') => {
+    const snap = {
+      steps, total: steps.length, completed: steps.filter((x) => x.status === 'completed').length,
+      pending: steps.filter((x) => x.status === 'pending').length, notSent: steps.filter((x) => x.status === 'not_sent').length,
+      unresolved: steps.filter((x) => ['unknown', 'unknown_forbidden'].includes(x.status)).length,
+      failed: steps.filter((x) => ['conflict', 'forbidden', 'mismatch', 'error'].includes(x.status)).length,
+    };
+    return { phase, status: sequenceStatus(snap), quota: false, snapshot: snap };
+  };
+  const ids = (m) => m.actions.map(([id]) => id);
+
+  it('尚未確認且目前無法存取：只有「重新登入」，不顯示成功', () => {
+    const m = sequenceModel(state([step('1-1', 'completed'), step('1-2', 'unknown_forbidden')]), { label: '課表' });
+    assert.deepEqual(ids(m), ['reauth']);
+    assert.equal(m.status, SubmitStatus.UNKNOWN_FORBIDDEN);
+    assert.notEqual(m.badge, '✓ 完成');
+  });
+
+  it('同一個帳號重新登入恢復後：查詢並續傳（以原操作編號），仍可重新登入；不提供重送', () => {
+    const m = sequenceModel(state([step('1-1', 'completed'), step('1-2', 'unknown_forbidden')]), { label: '課表', restored: true });
+    assert.deepEqual(ids(m), ['resume', 'reauth']);
+    assert.match(m.steps[1].small, new RegExp(OP(2)));
+  });
+
+  it('不一致、錯誤、衝突分開說明；不一致時沒有關閉與重試', () => {
+    const m = sequenceModel(state([step('1-1', 'mismatch'), step('1-2', 'error'), step('1-3', 'conflict')]), { label: '課表' });
+    assert.match(m.steps[0].text, /不一致/);
+    assert.match(m.steps[1].text, /無法送出/);
+    assert.match(m.steps[2].text, /衝突/);
+    assert.ok(!ids(m).includes('close') && !ids(m).includes('resume') && !ids(m).includes('resend-unconfirmed'));
+    assert.ok(ids(m).includes('reread'));
+  });
+
+  it('已完成的步驟：版本與收據；寫入結果與重新讀取分開', () => {
+    const m = sequenceModel(state([step('1-1', 'completed', { result: { receipt: { currentVersion: 3 } } })]), { label: '課表', reread: 'failed' });
+    assert.match(m.steps[0].text, /（版本 3）/);
+    assert.match(m.steps[0].small, /^收據：/);
+    assert.match(m.rereadText, /無法重新讀取/);
+    assert.equal(m.badge, '✓ 完成');
+    assert.deepEqual(ids(m), ['close']);
+  });
+
+  it('送出中：沒有動作', () => {
+    assert.deepEqual(ids(sequenceModel(state([step('1-1', 'pending')], 'sending'), { label: '課表' })), []);
+  });
+});

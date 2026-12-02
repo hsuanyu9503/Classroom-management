@@ -321,9 +321,9 @@ export function mountApp({ session, win = window, afterReload = false, today = (
       let card = cards.get(e.id);
       if (!card || card.entry !== e) {
         card?.destroy();
-        card = e.seq ? createSequenceCard(e, { offline: () => ui.offline, onAction: onResultAction }) : createResultCard(e, {
+        card = e.seq ? createSequenceCard(e, { offline: () => ui.offline, onAction: onResultAction, reread: () => pages.rereadState() }) : createResultCard(e, {
           offline: () => ui.offline,
-          reread: () => (e.kind === 'bootstrap' ? bootstrapReread() : null),
+          reread: () => (e.kind === 'bootstrap' ? bootstrapReread() : pages.rereadState()),
           onAction: onResultAction,
         });
         card.entry = e;
@@ -477,10 +477,11 @@ export function mountApp({ session, win = window, afterReload = false, today = (
     const signInPhase = st.phase === Phase.SIGNED_OUT || st.phase === Phase.SIGNING_IN;
     if (signInPhase && ui.lastPhase !== null && ui.lastPhase !== Phase.SIGNED_OUT && ui.lastPhase !== Phase.SIGNING_IN) ui.rememberDevice = false;
     ui.lastPhase = st.phase;
-    // 重新整理前的提示標記：只有一個布林值（REV-030）
+    // 重新整理前的提示標記：只有一個布林值（REV-030、D-50）。一律依「目前的歷史項目」同步（REV-037）：
+    // 換頁產生的新項目、上一頁／下一頁回到的舊項目，都改成目前的狀態；不保存命令、操作編號、帳號或任何資料
     const pending = session.hasPendingWork();
-    if (pending !== ui.pendingMark) {
-      ui.pendingMark = pending;
+    ui.pendingMark = pending;
+    if (win.history.state?.[PENDING_MARK] !== pending) {
       win.history.replaceState({ ...(win.history.state ?? {}), [PENDING_MARK]: pending }, '', win.location.href);
     }
     renderAccountBar(st);

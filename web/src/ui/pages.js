@@ -240,6 +240,8 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       return h('div', { 'data-testid': 'day-result', dataset: { reason: r.reason } }, ...notes,
         h('p', { className: 'empty' }, `沒有課：${REASON_TEXT[r.reason]}${r.reason === 'no-term' ? '（請在「節次與日曆」設定學期）' : ''}`));
     }
+    // 0 節（D-54）：仍是上課日，只是當天沒有節次；既有的格子標示「超過當天節數」，不可點名
+    if (r.periodCount === 0) notes.push(h('p', { className: 'notice', 'data-testid': 'zero-periods' }, '這天的節數設定是 0 節（仍算上課日）。'));
     return h('div', { 'data-testid': 'day-result' }, ...notes,
       r.lessons.length ? h('ul', { className: 'lesson-list' }, ...r.lessons.map((l) => lessonRow(l, w))) : h('p', { className: 'empty' }, '這天沒有排課。'));
   }
@@ -372,9 +374,10 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   }
 
   // ───────────── S1 我的課表 ─────────────
-  function periodRows(schedule, extraMax = 0) {
+  /** 課表的欄與列：平日一律顯示；週末有節數或既有的格子才顯示（節數改成 0 節不讓既有的格子消失，REV-038） */
+  function periodRows(schedule, extraMax = 0, slotDays = new Set()) {
     const p = schedule?.periodsByWeekday ?? DEFAULT_PERIODS;
-    const days = [1, 2, 3, 4, 5, 6, 7].filter((d) => p[String(d)] || d <= 5);
+    const days = [1, 2, 3, 4, 5, 6, 7].filter((d) => p[String(d)] || d <= 5 || slotDays.has(d));
     const max = Math.max(1, extraMax, ...days.map((d) => p[String(d)]?.count ?? 0));
     return { days, max, count: (d) => p[String(d)]?.count ?? 0 };
   }
@@ -396,7 +399,8 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const byId = classMap(classes);
     const slots = Object.fromEntries(s.value.map((x) => [x.slotKey, x]));
     const maxSlotPeriod = Math.max(0, ...s.value.filter((x) => x.status === 'active').map((x) => Number(x.slotKey.split('-')[1])));
-    const { days, max, count } = periodRows(scheduleData().value, maxSlotPeriod);
+    const slotDays = new Set(s.value.filter((x) => x.status === 'active').map((x) => Number(x.slotKey.split('-')[0])));
+    const { days, max, count } = periodRows(scheduleData().value, maxSlotPeriod, slotDays);
     const termSel = select('termId', terms.map((x) => [x.termId, `${x.termId}｜${x.label}`]), termId, {
       onChange: (e) => { win.location.hash = `#/timetable/${encodeURIComponent(e.target.value)}`; },
     });
@@ -524,7 +528,7 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const form = target(h('form', { className: 'form', 'data-testid': 'schedule-form', novalidate: true }), 'schedule', schedule?.version ?? 0);
     const rows = [1, 2, 3, 4, 5, 6, 7].map((d) => h('tr', {},
       h('th', { scope: 'row' }, `星期${WEEKDAY[d]}`),
-      h('td', {}, select(`count:${d}`, [[0, '不上課'], ...Array.from({ length: 10 }, (_, i) => [i + 1, `${i + 1} 節`])], p[String(d)]?.count ?? 0, { 'aria-label': `星期${WEEKDAY[d]}節數` })),
+      h('td', {}, select(`count:${d}`, [[0, '0 節'], ...Array.from({ length: 10 }, (_, i) => [i + 1, `${i + 1} 節`])], p[String(d)]?.count ?? 0, { 'aria-label': `星期${WEEKDAY[d]}節數` })),
       h('td', {}, select(`am:${d}`, Array.from({ length: 11 }, (_, i) => [i, i === 0 ? '沒有上午' : `第 ${i} 節`]), p[String(d)]?.amLastPeriod ?? 4, { 'aria-label': `星期${WEEKDAY[d]}上午最後一節` }))));
     const review = h('input', { type: 'time', name: 'reviewTime', className: 'input', value: schedule?.reviewTime ?? '12:00' });
     form.append(h('div', { className: 'table-scroll' }, h('table', { className: 'grid' }, h('caption', {}, '每天的節數與上午、下午的分界（D-27）'),
@@ -868,5 +872,14 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     return c.status === 'ok' ? c.value.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')) : null;
   }
 
-  return { view, reset, classList };
+  /** 目前頁面資料的重新讀取狀態（送出結果元件用；寫入結果與重新讀取結果分開，REV-036） */
+  function rereadState() {
+    const entries = [...pageDeps].map((k) => ui.cache.get(k)).filter(Boolean);
+    if (!entries.length) return null;
+    if (entries.some((x) => x.status === 'loading')) return 'loading';
+    if (entries.some((x) => x.status === 'error')) return 'failed';
+    return 'ok';
+  }
+
+  return { view, reset, classList, rereadState };
 }

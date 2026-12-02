@@ -87,10 +87,12 @@ export function maskEmail(email) {
 
 /**
  * 序列（多格課表、多筆日曆等）的整體狀態，與單一操作使用相同的狀態值（M4；HANDOFF §4.1 REV-012、REV-013-R3）：
- * MISMATCH ＞ 尚未確認（有未確認、尚未送出或未處理的步驟＝未完成，需要處理）＞ 衝突／未獲允許 ＞ 已完成。
+ * MISMATCH ＞ 尚未確認且目前無法存取 ＞ 尚未確認（有未確認、尚未送出或未處理的步驟＝未完成，需要處理）＞ 衝突／未獲允許 ＞ 已完成。
  */
 export function sequenceStatus(snap) {
   if (snap.steps.some((x) => x.status === SubmitStatus.MISMATCH)) return SubmitStatus.MISMATCH;
+  // 尚未確認且目前無法存取（REV-036）：需要以同一個帳號重新登入；仍算未解決
+  if (snap.steps.some((x) => x.status === SubmitStatus.UNKNOWN_FORBIDDEN)) return SubmitStatus.UNKNOWN_FORBIDDEN;
   if (snap.unresolved > 0 || snap.pending > 0 || snap.notSent > 0) return SubmitStatus.UNKNOWN;
   if (snap.steps.some((x) => x.status === SubmitStatus.FORBIDDEN)) return SubmitStatus.FORBIDDEN;
   if (snap.failed > 0) return SubmitStatus.CONFLICT;
