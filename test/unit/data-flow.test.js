@@ -169,19 +169,26 @@ describe('planRosterImport（REV-010；SPEC §5 第 5 項）', () => {
   const existing = [{ seatNo: 1, displayName: '甲', studentId: 'S-old-1' }];
 
   it('檢查空白姓名、座號格式、來源中重複座號、座號已被占用；有錯誤時不分批', () => {
+    // D-44（M5）：沒有學號、座號與名冊相同的列先由老師選擇；選「不同人」時才是座號已被占用
     const plan = planRosterImport({
       rows: [{ seatNo: 2, displayName: ' ' }, { seatNo: 0, displayName: '乙' }, { seatNo: 3, displayName: '丙' }, { seatNo: 3, displayName: '丁' }, { seatNo: 1, displayName: '戊' }],
-      existing, idFactory: ids,
+      existing, decisions: { 4: 'different' }, idFactory: ids,
     });
     assert.deepEqual(plan.errors.map((e) => e.code).sort(), [RosterIssue.BLANK_NAME, RosterIssue.DUPLICATE_SEAT_IN_SOURCE, RosterIssue.INVALID_SEAT, RosterIssue.SEAT_TAKEN].sort());
     assert.equal(plan.batches.length, 0);
   });
 
-  it('重新匯入相同資料：提示重複、不建立新學生', () => {
-    const plan = planRosterImport({ rows: [{ seatNo: 1, displayName: '甲' }, { seatNo: 2, displayName: '乙' }], existing, idFactory: ids });
+  it('重新匯入相同資料（D-44）：沒有學號＝逐筆由老師選擇，選「同一人」不建立；有學號＝同學號直接視為同一人', () => {
+    const asked = planRosterImport({ rows: [{ seatNo: 1, displayName: '甲' }, { seatNo: 2, displayName: '乙' }], existing, idFactory: ids });
+    assert.deepEqual(asked.pending.map((d) => [d.index, d.code]), [[0, RosterIssue.NEEDS_DECISION]]);
+    assert.equal(asked.batches.length, 0); // 還沒選擇：不分批
+    const plan = planRosterImport({ rows: [{ seatNo: 1, displayName: '甲' }, { seatNo: 2, displayName: '乙' }], existing, decisions: { 0: 'same' }, idFactory: ids });
     assert.equal(plan.errors.length, 0);
-    assert.deepEqual(plan.duplicates.map((d) => d.code), [RosterIssue.ALREADY_IN_ROSTER]);
+    assert.deepEqual(plan.duplicates.map((d) => d.code), [RosterIssue.SAME_PERSON]);
     assert.equal(plan.items.length, 1);
+    const withNo = planRosterImport({ rows: [{ seatNo: 1, displayName: '甲', studentNumber: 'A1' }], existing: [{ ...existing[0], studentNumber: 'A1' }], idFactory: ids });
+    assert.deepEqual(withNo.duplicates.map((d) => d.code), [RosterIssue.ALREADY_IN_ROSTER]);
+    assert.equal(withNo.items.length, 0);
   });
 
   it('每批最多 4 人；計畫一次凍結批次、operationId、學生與在籍 ID', () => {

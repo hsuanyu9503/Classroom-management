@@ -4,7 +4,7 @@
 import { collection, doc, getDocFromServer, getDocsFromServer, query, where } from 'firebase/firestore';
 import { DataError, DataErrorCode } from './errors.js';
 import { ReadError, ReadFailure } from './account.js';
-import { calendarDayPath, classPath, schedulePath, termsPath } from './paths.js';
+import { calendarDayPath, classPath, rosterPath, schedulePath, termsPath } from './paths.js';
 import { serverSnapshotData } from './submit.js';
 
 async function guarded(kind, hooks, fn) {
@@ -61,3 +61,49 @@ export const listChanges = (db, w, date, { hooks } = {}) =>
 /** 平台管理者：白名單與人員（Rules 只允許平台管理者 list；不含任何班級資料，D-06） */
 export const listAllowlist = (db, { hooks } = {}) => guarded('allowlist', hooks, () => many(db, collection(db, 'allowlist')));
 export const listPrincipals = (db, { hooks } = {}) => guarded('principals', hooks, () => many(db, collection(db, 'principals')));
+
+// ───────────── 名冊（M5；REV-010、REV-020、D-44、D-62） ─────────────
+
+const chunks = (xs, n) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+/** 依某欄位查詢多個值（Firestore 的 in 一次最多 30 個值） */
+async function byValues(db, w, coll, field, values) {
+  const out = [];
+  for (const part of chunks([...new Set(values)], 30)) {
+    out.push(...await many(db, query(collection(db, `workspaces/${w}/${coll}`), where(field, 'in', part))));
+  }
+  return out;
+}
+
+/**
+ * 一個班的完整名冊（名冊頁與匯入預覽；完整名冊的重新讀取目標，前置文件 §12）：
+ * 名冊版本、本班全部在籍（含停用與已結束）、這些在籍的學生（姓名、學號）。
+ * @returns {{ version: number, enrollments: object[], students: Record<string, object> }}
+ */
+export const readRosterFull = (db, w, c, { hooks } = {}) => guarded('roster', hooks, async () => {
+  const meta = await one(db, rosterPath(w, c));
+  const enrollments = await many(db, query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c)));
+  const students = await byValues(db, w, 'students', 'studentId', enrollments.map((e) => e.studentId));
+  return { version: meta?.version ?? 0, enrollments, students: Object.fromEntries(students.map((x) => [x.studentId, x])) };
+});
+
+/** 空間中已有這些學號的學生（任何班、任何狀態；D-62 的唯一性以伺服器讀取檢查） */
+export const findStudentsByNumber = (db, w, numbers, { hooks } = {}) => guarded('studentNumbers', hooks, async () => {
+  const list = numbers.filter((x) => typeof x === 'string' && x);
+  return list.length ? byValues(db, w, 'students', 'studentNumber', list) : [];
+});
+
+/**
+ * 每批送出前的最新名冊（REV-010、REV-020）：名冊版本、本班在籍座號、這一批學號在空間中的擁有者。
+ * @returns {{ version: number, active: { seatNo: number, studentId: string }[], numbers: { studentNumber: string, studentId: string }[] }}
+ */
+export const readRosterForBatch = (db, w, c, numbers, { hooks } = {}) => guarded('rosterBatch', hooks, async () => {
+  const meta = await one(db, rosterPath(w, c));
+  const active = await many(db, query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c), where('status', '==', 'active')));
+  const list = numbers.filter((x) => typeof x === 'string' && x);
+  const owners = list.length ? await byValues(db, w, 'students', 'studentNumber', list) : [];
+  return {
+    version: meta?.version ?? 0,
+    active: active.map((e) => ({ seatNo: e.seatNo, studentId: e.studentId })),
+    numbers: owners.map((x) => ({ studentNumber: x.studentNumber, studentId: x.studentId })),
+  };
+});
