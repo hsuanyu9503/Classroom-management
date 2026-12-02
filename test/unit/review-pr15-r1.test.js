@@ -54,8 +54,10 @@ describe('REV-044：凍結前的讀取綁定原序列所屬的工作階段（不
     const p = planRosterImport({ rows: rows(5), existing: [] });
     const { entry } = start(h, A, p, (step, ctx) => ctx.read(() => { started += 1; return new Promise((r) => { release = () => r(empty()); }); }));
     await until(() => started === 1);
-    await readyAs(h, B);
-    release();
+    h.emit(B); // M3（REV-023）：隔離後等進行中的 I/O 結束才啟用 B
+    await tick();
+    release(); // 讀取在 A 已隔離之後才回來（晚到）
+    await until(() => h.session.getState().phase === Phase.READY && h.session.getState().user?.uid === B.uid);
     for (let i = 0; i < 5; i++) await tick();
     assert.deepEqual(h.io(), []); // 舊序列沒有送出
     assert.equal(entry.op.getState().snapshot.steps[0].command, null); // 沒有凍結

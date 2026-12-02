@@ -97,17 +97,29 @@ export const findStudentsByNumber = (db, w, numbers, { hooks } = {}) => guarded(
 });
 
 /**
- * 每批送出前的最新名冊（REV-010、REV-020）：名冊版本、本班在籍座號、這一批學號在空間中的擁有者。
- * @returns {{ version: number, active: { seatNo: number, studentId: string }[], numbers: { studentNumber: string, studentId: string }[] }}
+ * 每批送出前的最新名冊（REV-010、REV-020；PR #15 REV-045、REV-050）：名冊版本、本班在籍座號、這一批學號在空間中的
+ * 全部擁有者（不去除重複，同一個學號有多位擁有者時由呼叫者擋下），以及本班未結束、與 names 同名的在籍（重新辨識用）。
+ * @param {string[]} numbers  這一批的學號
+ * @param {string[]} [names]  這一批沒有學號的列的姓名（空陣列＝不查詢）
+ * @returns {{ version: number, active: { seatNo: number, studentId: string }[], numbers: { studentNumber: string, studentId: string }[],
+ *   named: { studentId: string, seatNo: number, status: string, displayName: string }[] }}
  */
-export const readRosterForBatch = (db, w, c, numbers, { hooks } = {}) => guarded('rosterBatch', hooks, async (m) => {
+export const readRosterForBatch = (db, w, c, numbers, names = [], { hooks } = {}) => guarded('rosterBatch', hooks, async (m) => {
   const meta = await one(db, rosterPath(w, c), m);
-  const active = await many(db, query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c), where('status', '==', 'active')), m);
+  const nameList = [...new Set(names.filter((x) => typeof x === 'string' && x))];
+  // 有姓名要比對時讀本班全部在籍（含停用：停用的同名學生也是候選人）；否則只讀在籍中的
+  const enrollments = await many(db, nameList.length
+    ? query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c))
+    : query(collection(db, `workspaces/${w}/enrollments`), where('classId', '==', c), where('status', '==', 'active')), m);
   const list = numbers.filter((x) => typeof x === 'string' && x);
   const owners = list.length ? await byValues(db, w, 'students', 'studentNumber', list, m) : [];
+  const sameName = nameList.length ? await byValues(db, w, 'students', 'displayName', nameList, m) : [];
+  const nameOf = new Map(sameName.map((x) => [x.studentId, x.displayName]));
   return {
     version: meta?.version ?? 0,
-    active: active.map((e) => ({ seatNo: e.seatNo, studentId: e.studentId })),
+    active: enrollments.filter((e) => e.status === 'active').map((e) => ({ seatNo: e.seatNo, studentId: e.studentId })),
     numbers: owners.map((x) => ({ studentNumber: x.studentNumber, studentId: x.studentId })),
+    named: enrollments.filter((e) => e.status !== 'ended' && nameOf.has(e.studentId))
+      .map((e) => ({ studentId: e.studentId, seatNo: e.seatNo, status: e.status, displayName: nameOf.get(e.studentId) })),
   };
 });

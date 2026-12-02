@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import * as C from '../../web/src/data/commands.js';
 import { SubmitStatus } from '../../web/src/data/errors.js';
 import { readRoster } from '../../web/src/data/reads.js';
+import { readRosterForBatch } from '../../web/src/data/workspace.js';
 import { RosterIssue, planRosterImport, rosterBatchFreezer, rosterSteps } from '../../web/src/data/roster.js';
 import { createSequence } from '../../web/src/data/sequence.js';
 import { queryReceipt, submitCommand } from '../../web/src/data/submit.js';
@@ -33,7 +34,7 @@ async function rosterImport(n, { faults = {}, from } = {}) {
   assert.equal(plan.errors.length, 0);
   const used = new Set();
   const seq = createSequence(rosterSteps(plan), {
-    freeze: rosterBatchFreezer({ actor: USERS.sc01, workspaceId: W, classId: CID, source: 'paste', readRoster: () => readRoster(db(), W, CID) }),
+    freeze: rosterBatchFreezer({ actor: USERS.sc01, workspaceId: W, classId: CID, source: 'paste', readRoster: (step) => readRosterForBatch(db(), W, CID, step.meta.items.map((x) => x.studentNumber), step.meta.items.filter((x) => Array.isArray(x.identity)).map((x) => x.displayName)) /* PR #15 REV-045：正式的每批讀取 */ }),
     submit: (cmd, opts) => {
       const index = plan.batches.findIndex((b) => b.operationId === cmd.operationId);
       const hooks = !used.has(index) && faults[index] ? faults[index] : {};

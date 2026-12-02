@@ -222,9 +222,21 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       for (const fn of [...subs]) { try { fn(adapter.getState()); } catch { /* 忽略 */ } }
     };
     const io = (fn) => (...args) => (bound(entry) ? fn(...args) : sessionClosed()).finally(notify);
+    /**
+     * 凍結前的讀取（PR #15 REV-044）：綁定這個序列「目前所屬」的工作階段，而不是頁面開始時的 epoch，也不是全域的 context()。
+     * 同一個帳號重新登入恢復（rebind）後以新的 Firestore 實例讀取；換帳號或登出後不開始新的讀取，
+     * 讀取開始後才失效的（晚到的結果）一律丟棄，不凍結、不送出。
+     */
+    const read = (fn) => {
+      if (!bound(entry)) return sessionClosed();
+      const db = current.db;
+      return Promise.resolve()
+        .then(() => fn(db, hooksFor('read')))
+        .then((v) => (bound(entry) && current.db === db ? v : sessionClosed()));
+    };
     entry.seq = createSequence(steps, {
       stopOnFailure,
-      freeze,
+      freeze: freeze ? (step, ctx) => (bound(entry) ? freeze(step, { ...ctx, read }) : sessionClosed()) : undefined,
       submit: io((c, opts) => data.submitCommand(current.db, c, { ...opts, hooks: hooksFor('submit') })),
       query: io((c) => data.queryReceipt(current.db, c, { hooks: hooksFor('query') })),
     });

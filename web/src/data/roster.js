@@ -1,8 +1,9 @@
 // 名冊匯入計畫（HANDOFF §4.1 REV-010；D-40 每批最多 4 人）。不依賴 Firebase SDK。
 //
 // planRosterImport：確認匯入時一次凍結整個計畫——批次切分、每批 operationId、學生 ID、在籍 ID。
-// rosterBatchFreezer：每批送出前讀最新名冊，以最新版本為 expectedVersion，並再檢查座號；
-//   座號被別人（不是本計畫已完成的學生）占用時，這一批標為衝突，不送出。
+// rosterBatchFreezer：每批送出前讀最新名冊，以最新版本為 expectedVersion，並再檢查座號、學號與身分辨識；
+//   座號被別人（不是本計畫已完成的學生）占用、學號已屬於其他學生或有多位擁有者（REV-050）、
+//   沒有學號的列的候選人與老師確認時不同（REV-045）：這一批標為衝突，不送出。
 import { MAX_ROSTER_BATCH, newOperationId, rosterAdd } from './commands.js';
 import { DataError, DataErrorCode, SubmitStatus } from './errors.js';
 import { immutableCopy } from './values.js';
@@ -21,7 +22,12 @@ export const RosterIssue = Object.freeze({
   INVALID_NUMBER: 'INVALID_NUMBER',
   DUPLICATE_NUMBER_IN_SOURCE: 'DUPLICATE_NUMBER_IN_SOURCE',
   NUMBER_TAKEN: 'NUMBER_TAKEN', // 送出前的伺服器讀取：學號已屬於其他學生
-  NEEDS_DECISION: 'NEEDS_DECISION', // 沒有學號，座號或姓名與名冊相同：由老師選「同一人／不同人」
+  NEEDS_DECISION: 'NEEDS_DECISION', // 沒有學號，座號或姓名與名冊（或同一份來源前面的列）相同：由老師選「同一人／不同人」
+  NAME_TOO_LONG: 'NAME_TOO_LONG', // 姓名超過 50 字（Rules 的上限；PR #15 REV-048）
+  // 同一個學號在伺服器上屬於多位不同的學生（既有資料不一致；PR #15 REV-050）：不挑第一位或最後一位、不建立新的學生
+  NUMBER_AMBIGUOUS: 'NUMBER_AMBIGUOUS',
+  // 送出前的重新辨識（PR #15 REV-045）：沒有學號的列，候選人（同名的學生）與老師確認時不同，需要重新確認
+  IDENTITY_CHANGED: 'IDENTITY_CHANGED',
   // 不新增的列（duplicates）
   ALREADY_IN_ROSTER: 'ALREADY_IN_ROSTER', // 同一位學生已在本班、座號相同
   SAME_PERSON_SEAT_DIFFERS: 'SAME_PERSON_SEAT_DIFFERS', // 同一位學生已在本班、座號不同：只列出，不自動調整（D-61）
@@ -31,6 +37,27 @@ export const RosterIssue = Object.freeze({
 
 const newId = (prefix) => `${prefix}-${globalThis.crypto.randomUUID()}`;
 export const STUDENT_NUMBER = /^[A-Za-z0-9]{1,20}$/; // D-62（與 Rules 的 studentNumberOk 相同）
+export const MAX_NAME_LENGTH = 50; // 與 Rules 的 nonBlank(displayName, 50) 相同
+
+/**
+ * 身分辨識的候選人鍵（PR #15 REV-045）：學生 ID、在籍狀態與座號。
+ * 沒有學號的列，老師的決定只綁定確認時的這一組鍵；送出前重新讀到的鍵不同＝需要重新確認。
+ */
+export const candidateKey = (e) => `${e.studentId}|${e.status ?? 'active'}|${e.seatNo}`;
+const sameKeys = (a, b) => a.length === b.length && [...a].sort().every((x, k) => x === [...b].sort()[k]);
+
+/** 學號 → 擁有者（學生 ID 的集合）；同一位學生重複出現不算不一致（REV-050） */
+function ownersByNumber(lists) {
+  const m = new Map();
+  for (const list of lists) {
+    for (const x of list) {
+      if (!x?.studentNumber) continue;
+      if (!m.has(x.studentNumber)) m.set(x.studentNumber, new Set());
+      m.get(x.studentNumber).add(x.studentId);
+    }
+  }
+  return m;
+}
 
 /**
  * 匯入計畫（REV-010、REV-020、D-44、D-61、D-62）。確認時一次凍結：批次切分、每批 operationId、學生與在籍 ID。
@@ -58,9 +85,7 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
   const isActive = (e) => (e.status ?? 'active') === 'active';
   const seatOwner = new Map(existing.filter(isActive).map((e) => [e.seatNo, e]));
   const activeStudents = new Map(existing.filter(isActive).map((e) => [e.studentId, e]));
-  const byNumber = new Map();
-  for (const e of existing) if (e.studentNumber) byNumber.set(e.studentNumber, e.studentId);
-  for (const k of knownNumbers) if (k.studentNumber) byNumber.set(k.studentNumber, k.studentId);
+  const byNumber = ownersByNumber([existing, knownNumbers]);
   const seenSeats = new Map();
   const seenNumbers = new Map();
 
@@ -68,6 +93,7 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
     const name = typeof row.displayName === 'string' ? row.displayName.trim() : row.displayName;
     const number = row.studentNumber ?? null;
     if (isBlank(name)) errors.push({ index, code: RosterIssue.BLANK_NAME });
+    else if (name.length > MAX_NAME_LENGTH) { errors.push({ index, code: RosterIssue.NAME_TOO_LONG }); return; }
     if (!Number.isInteger(row.seatNo) || row.seatNo < 1 || row.seatNo > 999) {
       errors.push({ index, code: RosterIssue.INVALID_SEAT });
       return;
@@ -82,7 +108,13 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
       if (seenNumbers.has(number)) { errors.push({ index, code: RosterIssue.DUPLICATE_NUMBER_IN_SOURCE, otherIndex: seenNumbers.get(number) }); return; }
       seenNumbers.set(number, index);
       // 有學號：同學號＝同一位學生（D-44）；不重複建立
-      const sid = byNumber.get(number);
+      const owners = byNumber.get(number);
+      if (owners && owners.size > 1) {
+        // 既有資料中同一個學號屬於多位學生：不能判斷是誰，擋下（REV-050）
+        errors.push({ index, code: RosterIssue.NUMBER_AMBIGUOUS, studentIds: [...owners].sort() });
+        return;
+      }
+      const sid = owners ? [...owners][0] : null;
       if (sid) {
         const here = activeStudents.get(sid);
         if (here && here.seatNo === row.seatNo) duplicates.push({ index, code: RosterIssue.ALREADY_IN_ROSTER, studentId: sid });
@@ -91,12 +123,16 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
         return;
       }
     } else {
-      // 沒有學號：座號或姓名與本班名冊相同（含停用的學生）→ 逐筆由老師決定，不自動推定（D-44）
-      const candidates = existing.filter((e) => (isActive(e) && e.seatNo === row.seatNo) || (!isBlank(name) && e.displayName === name));
+      // 沒有學號：座號或姓名與本班名冊相同（含停用的學生）→ 逐筆由老師決定，不自動推定（D-44）。
+      // 同一份來源前面已排入新增的同名列也是候選人（REV-045：不忽略、也不自動當成同一人）
+      const candidates = [
+        ...existing.filter((e) => (isActive(e) && e.seatNo === row.seatNo) || (!isBlank(name) && e.displayName === name)),
+        ...(isBlank(name) ? [] : items.filter((x) => x.displayName === name).map((x) => ({ studentId: x.studentId, seatNo: x.seatNo, displayName: x.displayName, status: 'active', rowIndex: x.rowIndex }))),
+      ];
       if (candidates.length) {
         const d = decisions[index];
         if (d !== 'same' && d !== 'different') {
-          pending.push({ index, code: RosterIssue.NEEDS_DECISION, candidates: candidates.map((e) => ({ studentId: e.studentId, seatNo: e.seatNo, displayName: e.displayName, status: e.status ?? 'active' })) });
+          pending.push({ index, code: RosterIssue.NEEDS_DECISION, candidates: candidates.map((e) => ({ studentId: e.studentId, seatNo: e.seatNo, displayName: e.displayName, status: e.status ?? 'active', ...(e.rowIndex !== undefined ? { rowIndex: e.rowIndex } : {}) })) });
           return;
         }
         if (d === 'same') {
@@ -107,23 +143,30 @@ export function planRosterImport({ rows, existing, knownNumbers = [], decisions 
     }
     const occupant = seatOwner.get(row.seatNo);
     if (occupant) { errors.push({ index, code: RosterIssue.SEAT_TAKEN, studentId: occupant.studentId }); return; }
-    if (!isBlank(name)) items.push({ studentId: idFactory('S'), enrollmentId: idFactory('E'), seatNo: row.seatNo, displayName: name, studentNumber: number });
+    if (isBlank(name)) return;
+    // 沒有學號的列：記錄確認時的候選人（本班未結束的同名在籍＋同一份來源前面的同名列；REV-045）
+    const identity = number === null
+      ? [...existing.filter((e) => e.displayName === name), ...items.filter((x) => x.displayName === name)].map(candidateKey).sort()
+      : null;
+    items.push({ studentId: idFactory('S'), enrollmentId: idFactory('E'), seatNo: row.seatNo, displayName: name, studentNumber: number, identity, rowIndex: index });
   });
 
   const batches = [];
   if (errors.length === 0 && pending.length === 0) {
     for (let i = 0; i < items.length; i += batchSize) {
-      batches.push({ key: `batch-${batches.length + 1}`, operationId: opIdFactory(), items: items.slice(i, i + batchSize) });
+      batches.push({ key: `batch-${batches.length + 1}`, operationId: opIdFactory(), items: items.slice(i, i + batchSize).map(({ rowIndex, ...x }) => x) });
     }
   }
   // 整份計畫與呼叫者隔離並深度凍結：批次切分、operationId、學生與在籍 ID、姓名、座號、學號確認後都不能修改（REV-015）
-  return immutableCopy({ errors, pending, duplicates, items, batches });
+  return immutableCopy({ errors, pending, duplicates, items: items.map(({ rowIndex, ...x }) => x), batches });
 }
 
 /**
  * 產生 createSequence 的 freeze：每批送出前讀最新名冊。
- * @param {{ actor, workspaceId, classId, source, readRoster: (step) => Promise<{ version: number, active: { seatNo: number, studentId: string }[], numbers?: { studentNumber: string, studentId: string }[] }> }} ctx
- *   readRoster(step)：伺服器讀取最新名冊版本、本班在籍座號，以及這一批學號在空間中的擁有者（numbers）
+ * @param {{ actor, workspaceId, classId, source, readRoster: (step, ctx) => Promise<{ version: number, active: { seatNo: number, studentId: string }[],
+ *   numbers?: { studentNumber: string, studentId: string }[], named?: { studentId: string, seatNo: number, status: string, displayName: string }[] }> }} ctx
+ *   readRoster(step, ctx)：伺服器讀取最新名冊版本、本班在籍座號、這一批學號在空間中的擁有者（numbers），
+ *   以及本班未結束、與這一批姓名相同的在籍（named；REV-045）。ctx.read 是序列所屬工作階段的讀取（REV-044）
  */
 export function rosterBatchFreezer({ actor, workspaceId, classId, source, readRoster }) {
   if (!actor || typeof actor.uid !== 'string' || !actor.uid) throw invalid('缺少操作者');
@@ -132,19 +175,32 @@ export function rosterBatchFreezer({ actor, workspaceId, classId, source, readRo
   if (!SOURCES.includes(source)) throw invalid('source 不在清單中');
   if (typeof readRoster !== 'function') throw invalid('缺少 readRoster');
   const scope = immutableCopy({ actor: { uid: actor.uid, email: actor.email ?? null }, workspaceId, classId, source });
-  return async (step) => {
-    const latest = await readRoster(step);
-    if (!latest || !Number.isInteger(latest.version) || latest.version < 0 || !Array.isArray(latest.active)) {
+  return async (step, ctx) => {
+    const latest = await readRoster(step, ctx);
+    const needsNames = step.meta.items.some((x) => Array.isArray(x.identity));
+    if (!latest || !Number.isInteger(latest.version) || latest.version < 0 || !Array.isArray(latest.active)
+      || (needsNames && !Array.isArray(latest.named))) {
       throw invalid('最新名冊格式錯誤');
     }
     const seatOwner = new Map(latest.active.map((e) => [e.seatNo, e.studentId]));
-    const numberOwner = new Map((latest.numbers ?? []).map((x) => [x.studentNumber, x.studentId]));
-    for (const item of step.meta.items) {
+    const numberOwners = ownersByNumber([latest.numbers ?? []]);
+    const items = step.meta.items;
+    for (const [k, item] of items.entries()) {
       const owner = seatOwner.get(item.seatNo);
       if (owner && owner !== item.studentId) return { status: SubmitStatus.CONFLICT, code: RosterIssue.SEAT_TAKEN };
-      // 學號在預覽之後被其他學生使用（其他分頁、其他班的匯入）：這一批不送出，避免重複的學生身分（D-44、D-62）
-      const numOwner = item.studentNumber ? numberOwner.get(item.studentNumber) : null;
-      if (numOwner && numOwner !== item.studentId) return { status: SubmitStatus.CONFLICT, code: RosterIssue.NUMBER_TAKEN };
+      // 學號在預覽之後被其他學生使用（其他分頁、其他班的匯入）：這一批不送出，避免重複的學生身分（D-44、D-62）；
+      // 有多位擁有者（不論其中是否包括這一列）＝不一致，不送出（REV-050）
+      const owners = item.studentNumber ? numberOwners.get(item.studentNumber) : null;
+      if (owners && owners.size > 1) return { status: SubmitStatus.CONFLICT, code: RosterIssue.NUMBER_AMBIGUOUS };
+      if (owners && !owners.has(item.studentId)) return { status: SubmitStatus.CONFLICT, code: RosterIssue.NUMBER_TAKEN };
+      // 沒有學號：以最新名冊重新找候選人（本班未結束的同名在籍＋這一批前面的同名列），與確認時不同＝需要重新確認（REV-045）
+      if (Array.isArray(item.identity)) {
+        const now = [
+          ...latest.named.filter((e) => e.displayName === item.displayName && e.status !== 'ended' && e.studentId !== item.studentId),
+          ...items.slice(0, k).filter((x) => x.displayName === item.displayName),
+        ].map(candidateKey);
+        if (!sameKeys(now, item.identity)) return { status: SubmitStatus.CONFLICT, code: RosterIssue.IDENTITY_CHANGED };
+      }
     }
     // expectedVersion 在第一次送出前取得（D-40），命令凍結後不再改變
     return {

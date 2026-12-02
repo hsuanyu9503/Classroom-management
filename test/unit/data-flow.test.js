@@ -204,12 +204,14 @@ describe('planRosterImport（REV-010；SPEC §5 第 5 項）', () => {
   it('rosterBatchFreezer：以最新版本為 expectedVersion；座號被他人占用時這批衝突', async () => {
     const plan = planRosterImport({ rows: [{ seatNo: 20, displayName: '甲' }], existing: [] });
     const [step] = rosterSteps(plan);
-    const ok = await rosterBatchFreezer({ actor, workspaceId: 'w', classId: 'c', source: 'paste', readRoster: async () => ({ version: 7, active: [] }) })(step);
+    const ok = await rosterBatchFreezer({ actor, workspaceId: 'w', classId: 'c', source: 'paste', readRoster: async () => ({ version: 7, active: [], named: [] }) })(step); // PR #15 REV-045：沒有學號的列需要 named
     assert.equal(ok.command.expectedVersion, 7);
     assert.equal(ok.command.operationId, plan.batches[0].operationId);
-    const taken = await rosterBatchFreezer({ actor, workspaceId: 'w', classId: 'c', source: 'paste', readRoster: async () => ({ version: 7, active: [{ seatNo: 20, studentId: 'other' }] }) })(step);
+    const taken = await rosterBatchFreezer({ actor, workspaceId: 'w', classId: 'c', source: 'paste', readRoster: async () => ({ version: 7, active: [{ seatNo: 20, studentId: 'other' }], named: [] }) })(step);
     assert.equal(taken.status, SubmitStatus.CONFLICT);
     assert.equal(taken.code, RosterIssue.SEAT_TAKEN);
+    // 沒有學號的列：讀取結果缺少 named（無法重新辨識）＝格式錯誤，不凍結（fail closed）
+    await assert.rejects(rosterBatchFreezer({ actor, workspaceId: 'w', classId: 'c', source: 'paste', readRoster: async () => ({ version: 7, active: [] }) })(step));
   });
 });
 

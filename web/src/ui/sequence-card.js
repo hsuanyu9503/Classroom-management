@@ -23,6 +23,13 @@ const STEP = {
   unknown: '? 尚未確認',
   unknown_forbidden: '? 尚未確認（目前無法存取）',
 };
+// 送出前檢查的原因（M5 名冊；PR #15 REV-045、REV-050）。只列名冊的檢查碼，其他命令的步驟文字不變
+const CODE_TEXT = {
+  SEAT_TAKEN: '座號已被其他學生使用',
+  NUMBER_TAKEN: '學號已屬於其他學生',
+  NUMBER_AMBIGUOUS: '學號在現有資料中屬於多位學生，無法判斷',
+  IDENTITY_CHANGED: '名冊已變更：出現新的同名學生或候選學生有變動，需要重新預覽並確認',
+};
 const TONE = { completed: 'done', conflict: 'conflict', forbidden: 'denied', mismatch: 'denied', error: 'denied', unknown: 'unknown', unknown_forbidden: 'unknown' };
 const REREAD = {
   loading: '正在重新讀取最新內容…',
@@ -85,7 +92,7 @@ export function sequenceModel(s, { label, restored = false, reread = null, rerea
     return {
       key: x.key,
       status: x.status,
-      text: `${x.meta?.label ?? x.key}：${STEP[x.status] ?? x.status}${v ? `（版本 ${v}）` : ''}`,
+      text: `${x.meta?.label ?? x.key}：${STEP[x.status] ?? x.status}${v ? `（版本 ${v}）` : ''}${CODE_TEXT[x.code] ? `：${CODE_TEXT[x.code]}` : ''}`,
       small: x.command?.operationId && (x.status === SubmitStatus.COMPLETED || x.status === SubmitStatus.UNKNOWN || x.status === SubmitStatus.UNKNOWN_FORBIDDEN || x.status === SubmitStatus.MISMATCH)
         ? `${x.status === SubmitStatus.COMPLETED ? '收據' : '操作編號'}：${x.command.operationId}` : null,
     };

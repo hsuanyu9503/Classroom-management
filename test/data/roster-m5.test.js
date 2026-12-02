@@ -32,7 +32,7 @@ function runPlan(plan, { faults = {} } = {}) {
   return createSequence(rosterSteps(plan), {
     freeze: rosterBatchFreezer({
       actor: USERS.sc01, workspaceId: W, classId: CID, source: 'import',
-      readRoster: (step) => readRosterForBatch(db(), W, CID, step.meta.items.map((x) => x.studentNumber)),
+      readRoster: (step) => readRosterForBatch(db(), W, CID, step.meta.items.map((x) => x.studentNumber), step.meta.items.filter((x) => Array.isArray(x.identity)).map((x) => x.displayName)),
     }),
     submit: (cmd, opts) => {
       const i = plan.batches.findIndex((b) => b.operationId === cmd.operationId);
@@ -123,7 +123,7 @@ describe('Spark 讀寫次數（前置文件 §13）：Emulator 實測 30 人匯�
     // 2. 逐批送出（每批送出前以伺服器讀取最新名冊與學號擁有者）
     let commitTxReads = 0;
     const seq = createSequence(rosterSteps(plan), {
-      freeze: rosterBatchFreezer({ actor: USERS.sc01, workspaceId: W, classId: C2, source: 'import', readRoster: (step) => readRosterForBatch(db(), W, C2, step.meta.items.map((x) => x.studentNumber), { hooks }) }),
+      freeze: rosterBatchFreezer({ actor: USERS.sc01, workspaceId: W, classId: C2, source: 'import', readRoster: (step) => readRosterForBatch(db(), W, C2, step.meta.items.map((x) => x.studentNumber), step.meta.items.filter((x) => Array.isArray(x.identity)).map((x) => x.displayName), { hooks }) }),
       submit: (cmd, opts) => { commitTxReads += 2; return submitCommand(db(), cmd, opts); }, // 交易內讀：收據＋名冊版本（submit.js transactionBody）
       query: (cmd) => queryReceipt(db(), cmd),
       stopOnFailure: false,

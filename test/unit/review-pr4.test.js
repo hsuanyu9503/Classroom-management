@@ -35,7 +35,7 @@ describe('REV-015 匯入計畫、命令與序列狀態必須真正不可變', ()
     const plan = planRosterImport({ rows: rows(2), existing: [] });
     const steps = rosterSteps(plan);
     try { steps[0].meta.items[0].seatNo = 77; } catch { /* 修正後會丟出 TypeError */ }
-    const frozen = await rosterBatchFreezer({ actor, workspaceId: 'w', classId: 'c', source: 'paste', readRoster: async () => ({ version: 1, active: [] }) })(steps[0]);
+    const frozen = await rosterBatchFreezer({ actor, workspaceId: 'w', classId: 'c', source: 'paste', readRoster: async () => ({ version: 1, active: [], named: [] }) /* PR #15 REV-045 */ })(steps[0]);
     assert.equal(frozen.command.intent.items[0].seatNo, 10);
     assert.equal(frozen.command.operationId, plan.batches[0].operationId);
   });

@@ -76,7 +76,8 @@ test.describe('REV-045：沒有學號的學生，每批送出前以最新名冊�
     const t = await teacherWithClass(page, 'r45a');
     await pasteImport(page, t.importUrl, '10\t測試學生甲（虛構）');
     await expect(page.getByTestId('import-summary')).toContainText('新增 1 人');
-    await otherDevice(t.w, t.c, 12, '測試學生甲（虛構）');
+    // 匯入的姓名經半形化（toHalfWidth）：伺服器上存的是「測試學生甲(虛構)」，其他裝置加入的是同一個姓名
+    await otherDevice(t.w, t.c, 12, '測試學生甲(虛構)');
     await page.getByTestId('import-confirm').click();
     await expect(step(page, 1)).toHaveAttribute('data-status', 'conflict');
     await expect(card(page)).toContainText('名冊已變更');
@@ -105,7 +106,7 @@ test.describe('REV-045：沒有學號的學生，每批送出前以最新名冊�
     await done(page);
     await pasteImport(page, t.importUrl, '10\t測試學生甲（虛構）');
     await page.getByTestId('import-rows').locator('tr[data-row="1"]').getByLabel('不同人（新增）').click();
-    await otherDevice(t.w, t.c, 12, '測試學生甲（虛構）');
+    await otherDevice(t.w, t.c, 12, '測試學生甲(虛構)');
     await page.getByTestId('import-confirm').click();
     await expect(step(page, 1)).toHaveAttribute('data-status', 'conflict');
     expect((await students(t.w)).length).toBe(2);

@@ -23,7 +23,14 @@ const ROW_TEXT = {
   [RosterIssue.SEAT_TAKEN]: () => '這個座號已有其他學生',
   [RosterIssue.INVALID_NUMBER]: () => '學號必須是 1–20 字英數字',
   [RosterIssue.DUPLICATE_NUMBER_IN_SOURCE]: (d, rows) => `學號與第 ${rows[d.otherIndex]?.rowNo} 列重複`,
+  [RosterIssue.NAME_TOO_LONG]: () => '姓名超過 50 字',
+  // REV-050：既有資料不一致，不挑選其中一位、不新增
+  [RosterIssue.NUMBER_AMBIGUOUS]: (d) => `這個學號在現有資料中屬於 ${d.studentIds?.length ?? 2} 位不同的學生，無法判斷是誰；請先請管理者確認資料`,
 };
+/** 候選人的說明：名冊中的學生，或同一份來源前面的列（REV-045） */
+const candidateText = (x, rows) => (x.rowIndex !== undefined
+  ? `本次來源第 ${rows?.[x.rowIndex]?.rowNo ?? x.rowIndex + 1} 列「${x.displayName}」（座號 ${x.seatNo}）`
+  : `座號 ${x.seatNo}「${x.displayName}」${x.status === 'active' ? '' : '（已停用）'}`);
 const PARSE_TEXT = {
   [ParseIssue.FILE_TOO_LARGE]: '檔案超過 2 MB，請分成幾份再匯入。',
   [ParseIssue.TOO_MANY_ROWS]: `一次最多匯入 ${MAX_ROWS} 人，請分成幾份再匯入。`,
@@ -50,7 +57,10 @@ export function createRosterPages(x) {
   const rosterTarget = (o, c) => [{ commandType: 'roster.add', workspaceId: o.workspaceId, classId: c }];
   const freezerFor = (o, c, source) => rosterBatchFreezer({
     actor: actorOf(o), workspaceId: o.workspaceId, classId: c, source,
-    readRoster: (step) => readAs(o, (db, hooks) => readRosterForBatch(db, o.workspaceId, c, step.meta.items.map((i) => i.studentNumber), { hooks })),
+    // 凍結前的讀取以序列所屬的工作階段進行（PR #15 REV-044：同帳號恢復後用新的 Firestore 實例；換帳號後不讀、晚到的丟棄）。
+    // 空間與班級來自原來源（o、c），不會因為目前頁面或帳號改變
+    readRoster: (step, ctx) => ctx.read((db, hooks) => readRosterForBatch(db, o.workspaceId, c,
+      step.meta.items.map((i) => i.studentNumber), step.meta.items.filter((i) => Array.isArray(i.identity)).map((i) => i.displayName), { hooks })),
   });
   const sendImport = (o, host, c, label, plan, source) => sendSeq(o, host, 'roster', label, rosterSteps(plan), {
     scope: { principalId: o.uid, workspaceId: o.workspaceId }, freeze: freezerFor(o, c, source), stopOnFailure: false, targets: rosterTarget(o, c),
@@ -94,7 +104,7 @@ export function createRosterPages(x) {
             if (!Number.isInteger(seat) || seat < 1 || seat > 999 || seat === e.seatNo) { seatForm.append(formError('請輸入 1–999、與目前不同的座號')); return; }
             void prepare(o, async () => {
               let latest;
-              try { latest = await readAs(o, (db, hooks) => readRosterForBatch(db, o.workspaceId, r.classId, [], { hooks })); } catch (err) {
+              try { latest = await readAs(o, (db, hooks) => readRosterForBatch(db, o.workspaceId, r.classId, [], [], { hooks })); } catch (err) {
                 if (alive(o)) { readFailed(err, o); seatForm.append(formError('無法讀取最新名冊，請稍後再試。')); }
                 return;
               }
@@ -148,15 +158,22 @@ export function createRosterPages(x) {
       const row = Object.freeze({ seatNo: Number(seat.value), displayName: name.value.trim(), studentNumber: number.value.trim() || null });
       void prepare(o, async () => {
         let known;
-        try { known = await readAs(o, (db, hooks) => findStudentsByNumber(db, o.workspaceId, row.studentNumber ? [row.studentNumber] : [], { hooks })); } catch (err) {
+        let latest;
+        // 以伺服器的最新名冊比對（PR #15 REV-045：不用畫面上可能已過時的名冊）
+        try {
+          [latest, known] = await readAs(o, (db, hooks) => Promise.all([
+            readRosterFull(db, o.workspaceId, r.classId, { hooks }),
+            findStudentsByNumber(db, o.workspaceId, row.studentNumber ? [row.studentNumber] : [], { hooks }),
+          ]));
+        } catch (err) {
           if (alive(o)) { readFailed(err, o); form.append(formError('無法讀取最新名冊，請稍後再試。')); }
           return;
         }
         if (!alive(o)) return;
-        const existing = existingOf(full);
+        const existing = existingOf(latest);
         let plan = planRosterImport({ rows: [row], existing, knownNumbers: known, batchSize: 1 });
         if (plan.pending.length) {
-          const c = plan.pending[0].candidates.map((x) => `座號 ${x.seatNo}「${x.displayName}」（${STATUS_TEXT[x.status] ?? x.status}）`).join('、');
+          const c = plan.pending[0].candidates.map((x) => candidateText(x, [row])).join('、');
           if (!(await confirmAs(o, '名冊中已有相同的座號或姓名', `名冊中已有：${c}。要新增的是不同的學生嗎？（D-44：沒有學號時由老師判斷）`, '是不同的學生，新增'))) return;
           plan = planRosterImport({ rows: [row], existing, knownNumbers: known, decisions: { 0: 'different' }, batchSize: 1 });
         }
@@ -284,8 +301,14 @@ export function createRosterPages(x) {
     const form = target(h('form', { className: 'form', 'data-testid': 'import-preview-form', novalidate: true }), keyOf(r), `t${cur.token}`);
     form.addEventListener('submit', (e) => e.preventDefault());
     const plan = planRosterImport({ rows: cur.rows, existing: cur.existing, knownNumbers: cur.known, decisions: cur.decisions });
-    // 需要老師選擇的列（不論是否已選）：已選的也保留選項，可以改選
-    const asked = new Map(planRosterImport({ rows: cur.rows, existing: cur.existing, knownNumbers: cur.known }).pending.map((d) => [d.index, d]));
+    // 需要老師選擇的列（不論是否已選）：已選的也保留選項，可以改選。已選的列以「去掉這一列的選擇」重新計算候選人
+    // （同一份來源中的同名列，要等前面的列決定新增後才成為候選人；REV-045）
+    const asked = new Map(plan.pending.map((d) => [d.index, d]));
+    for (const k of Object.keys(cur.decisions).map(Number)) {
+      const { [k]: _, ...others } = cur.decisions;
+      const d = planRosterImport({ rows: cur.rows, existing: cur.existing, knownNumbers: cur.known, decisions: others }).pending.find((x) => x.index === k);
+      if (d) asked.set(k, d);
+    }
     const byIndex = new Map();
     for (const e of plan.errors) if (!byIndex.has(e.index)) byIndex.set(e.index, { kind: 'error', d: e });
     for (const d of plan.pending) byIndex.set(d.index, { kind: 'pending', d });
@@ -295,10 +318,10 @@ export function createRosterPages(x) {
       let result;
       const ask = asked.get(i);
       if (ask && s.kind !== 'error') {
-        const c = ask.candidates.map((x) => `座號 ${x.seatNo}「${x.displayName}」${x.status === 'active' ? '' : '（已停用）'}`).join('、');
+        const c = ask.candidates.map((x) => candidateText(x, cur.rows)).join('、');
         const radio = (v, label) => h('label', { className: 'radio' },
           h('input', { type: 'radio', name: `decision-${i}`, value: v, checked: cur.decisions[i] === v, onChange: () => { cur.decisions[i] = v; bump(); } }), label);
-        result = h('div', {}, `名冊中已有 ${c}：`, radio('same', '同一人（不新增）'), radio('different', '不同人（新增）'));
+        result = h('div', {}, `${ask.candidates.some((x) => x.rowIndex !== undefined) ? '名冊或本次來源中已有' : '名冊中已有'} ${c}：`, radio('same', '同一人（不新增）'), radio('different', '不同人（新增）'));
       } else if (s.kind === 'new') result = '新增';
       else result = ROW_TEXT[s.d.code]?.(s.d, cur.rows) ?? s.d.code;
       return h('tr', { dataset: { row: String(row.rowNo), status: s.kind } },
