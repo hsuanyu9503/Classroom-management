@@ -34,8 +34,8 @@ export function resultModel(s, { label, operationId, offline = false, reread = n
         loading: `正在重新讀取${rereadWhat}…`,
         ok: `已重新讀取${rereadWhat}，畫面是最新的內容。`,
         failed: `${label}已完成，但無法重新讀取${rereadWhat}，畫面可能不是最新內容。`,
-        // 已離開原操作的頁面（REV-036-R2-C）：寫入已確認，但目前畫面不是這個操作修改的頁面
-        elsewhere: `${label}已完成（寫入已確認）。目前畫面不是這個操作修改的頁面；回到原頁面時會重新讀取最新內容。`,
+        // 還沒有重新讀到這個操作實際修改的資料（REV-036-R2-C、R3-C）：寫入已確認
+        elsewhere: `${label}已完成（寫入已確認）。目前畫面不是這個操作修改的頁面，還沒有重新讀取修改的資料；請到修改的頁面查看最新內容。`,
       }[reread] ?? null;
       return {
         tone: 'done',

@@ -22,6 +22,7 @@ import {
 } from '../data/calendar.js';
 import { HOLIDAY_KIND, holidaysFor as builtinHolidays } from '../data/holidays.js';
 import { h } from './dom.js';
+import { rereadStatus, targetsOfAll } from './reread-targets.js';
 
 const ROLE = { homeroom_teacher: '導師班', subject_teacher: '科任班' };
 const WEEKDAY = ['', '一', '二', '三', '四', '五', '六', '日'];
@@ -169,19 +170,19 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   }
   const alive = (o) => session.isOrigin(o);
   const actorOf = (o) => ({ uid: o.uid, email: o.email });
-  // 每個操作的目標頁面（REV-036-R2-C）：送出時的頁面身分、網址與用到的讀取；重新讀取的狀態只看這個目標
+  // 每個操作的重新讀取目標（REV-036-R2-C、REV-036-R3-C1／C2）：由凍結的命令推導（reread-targets.js），
+  // 與送出時、準備完成時或之後的目前頁面無關
   const opTargets = new Map();
-  let currentTarget = null; // 目前頁面的業務目標：空間＋完整路由（不含 epoch：同一個帳號重新登入後恢復的操作仍對應原頁面）
-  function track(r) {
+  function track(r, cmds) {
     if (r.entry) {
       const ids = new Set(session.getState().operations.map((e) => e.id));
       for (const id of [...opTargets.keys()]) if (!ids.has(id)) opTargets.delete(id);
-      opTargets.set(r.entry.id, { target: currentTarget, href: win.location.hash || '#/', keys: new Set(pageDeps) });
+      opTargets.set(r.entry.id, targetsOfAll(cmds));
     }
     return r;
   }
-  const sendOp = (o, host, kind, label, cmd) => started(track(session.startOperation(kind, label, cmd, { origin: o })), host);
-  const sendSeq = (o, host, kind, label, steps, opts = {}) => started(track(session.startSequence(kind, label, steps, { origin: o, ...opts })), host);
+  const sendOp = (o, host, kind, label, cmd) => started(track(session.startOperation(kind, label, cmd, { origin: o }), [cmd]), host);
+  const sendSeq = (o, host, kind, label, steps, opts = {}) => started(track(session.startSequence(kind, label, steps, { origin: o, ...opts }), steps.map((x) => x.command)), host);
   /** 非同步的準備：期間不能開始另一個送出；fn 回來後由呼叫者以 alive(o) 核對來源 */
   async function prepare(o, fn) {
     preparing = o;
@@ -879,7 +880,6 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     const k = (name) => `p:${name}:${JSON.stringify(r)}:${version}:${ops}:${ui.offline}:${st.access?.isAdmin}`;
     // 頁面身分（REV-034）：與重建版本分開；同一個工作階段、同一個空間、同一個完整路由才是同一頁
     const identity = `${name0(r)}|${session.context().epoch}|${W()}|${JSON.stringify(r)}`;
-    currentTarget = `${W()}|${JSON.stringify(r)}`;
     const rec = (name, build) => ({
       key: k(name),
       identity,
@@ -910,22 +910,14 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   }
 
   /**
-   * 某個操作的目標資料的重新讀取狀態（送出結果元件用；REV-036、REV-036-R2-C）。
-   * 寫入結果（收據）另外顯示；這裡只回答「原操作的目標頁面是否已重新讀取」：
-   *   'elsewhere'：目前不在原操作的頁面（其他班級、學期、日期…），不代表原目標已重新讀取；
-   *   'loading'／'failed'／'ok'：原頁面的讀取狀態（送出結束時快取已清空，回到原頁面才會重新讀取）。
+   * 某個操作的重新讀取狀態（送出結果元件用；REV-036、REV-036-R2-C、REV-036-R3-C）。寫入結果（收據、版本）另外顯示；
+   * 這裡只回答「命令實際修改的每一個目標是否已重新讀到」（送出結束時快取已清空，之後讀到的才算）：
+   *   'ok'：每個目標都讀到；'loading'；'failed'（仍是寫入已完成）；
+   *   'elsewhere'：有目標還沒讀到（目前不在那個頁面，或序列跨多個月份只讀到其中一部分）。
+   * 不在背景自動讀取其他頁面（Spark 讀取成本）。
    */
-  function rereadState(opId) {
-    const t = opTargets.get(opId);
-    if (!t) return null;
-    if (t.target !== currentTarget) return 'elsewhere';
-    const entries = [...t.keys].map((k) => ui.cache.get(k));
-    if (!entries.length) return null;
-    if (entries.some((x) => !x || x.status === 'loading')) return 'loading';
-    if (entries.some((x) => x.status === 'error')) return 'failed';
-    return 'ok';
-  }
-  const rereadHref = (opId) => opTargets.get(opId)?.href ?? null;
+  const reread = (opId) => (opTargets.has(opId) ? rereadStatus(opTargets.get(opId), ui.cache) : { state: null, pending: 0, total: 0, href: null });
+  const rereadState = (opId) => reread(opId).state;
 
-  return { view, reset, classList, rereadState, rereadHref, syncSubmit };
+  return { view, reset, classList, rereadState, reread, syncSubmit };
 }

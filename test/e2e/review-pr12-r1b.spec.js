@@ -43,6 +43,8 @@ test.describe('REV-036／REV-041：序列的結果尚未確認、目前無法存
     await expect(page.getByRole('button', { name: '使用 Google 帳號登入' })).toBeVisible();
     await expect(page.locator('.result-card')).toHaveCount(0); // 登出期間不顯示
     await setAllowlist(acct.email, 'active');
+    // 「今天」固定在學期外：首頁的今天的課不讀 115-1 的課表（否則首頁就讀到了這個序列修改的資料，算重新讀取；REV-036-R3-C）
+    await page.evaluate(() => window.__cmTest.setToday('2027-01-25'));
     await signIn(page, acct);
     const back = card(page);
     await expect(back.locator('li[data-step="1-2"]')).toHaveAttribute('data-status', 'unknown_forbidden');
@@ -55,7 +57,7 @@ test.describe('REV-036／REV-041：序列的結果尚未確認、目前無法存
     expect(after.query).toBeGreaterThan(before.query);
     expect((await slot(w, '1-2')).version).toBe(1); // 只有一次修改
     expect((await receipt(w, opId)).status).toBe('committed');
-    // 寫入結果與重新讀取分開；重新登入後在首頁＝不是原操作的頁面（REV-036-R2-C），回到原頁面才重新讀取
+    // 寫入結果與重新讀取分開；首頁沒有讀到 115-1 的課表＝還沒重新讀取修改的資料（REV-036-R2-C、R3-C），回到原頁面才重新讀取
     await expect(back.getByTestId('seq-reread')).toContainText('不是這個操作修改的頁面');
     await back.getByRole('link', { name: '回到原頁面' }).click();
     await settled(page);

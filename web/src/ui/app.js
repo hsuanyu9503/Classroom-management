@@ -323,7 +323,7 @@ export function mountApp({ session, win = window, afterReload = false, today = (
         card?.destroy();
         card = e.seq ? createSequenceCard(e, {
           offline: () => ui.offline, onAction: onResultAction,
-          reread: () => pages.rereadState(e.id), rereadHref: () => pages.rereadHref(e.id),
+          reread: () => pages.reread(e.id),
         }) : createResultCard(e, {
           offline: () => ui.offline,
           reread: () => (e.kind === 'bootstrap' ? bootstrapReread() : pages.rereadState(e.id)),
