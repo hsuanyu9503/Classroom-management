@@ -284,6 +284,8 @@ export function createRosterPages(x) {
     const form = target(h('form', { className: 'form', 'data-testid': 'import-preview-form', novalidate: true }), keyOf(r), `t${cur.token}`);
     form.addEventListener('submit', (e) => e.preventDefault());
     const plan = planRosterImport({ rows: cur.rows, existing: cur.existing, knownNumbers: cur.known, decisions: cur.decisions });
+    // 需要老師選擇的列（不論是否已選）：已選的也保留選項，可以改選
+    const asked = new Map(planRosterImport({ rows: cur.rows, existing: cur.existing, knownNumbers: cur.known }).pending.map((d) => [d.index, d]));
     const byIndex = new Map();
     for (const e of plan.errors) if (!byIndex.has(e.index)) byIndex.set(e.index, { kind: 'error', d: e });
     for (const d of plan.pending) byIndex.set(d.index, { kind: 'pending', d });
@@ -291,13 +293,14 @@ export function createRosterPages(x) {
     const lines = cur.rows.map((row, i) => {
       const s = byIndex.get(i) ?? { kind: 'new' };
       let result;
-      if (s.kind === 'new') result = '新增';
-      else if (s.kind === 'pending') {
-        const c = s.d.candidates.map((x) => `座號 ${x.seatNo}「${x.displayName}」${x.status === 'active' ? '' : '（已停用）'}`).join('、');
+      const ask = asked.get(i);
+      if (ask && s.kind !== 'error') {
+        const c = ask.candidates.map((x) => `座號 ${x.seatNo}「${x.displayName}」${x.status === 'active' ? '' : '（已停用）'}`).join('、');
         const radio = (v, label) => h('label', { className: 'radio' },
           h('input', { type: 'radio', name: `decision-${i}`, value: v, checked: cur.decisions[i] === v, onChange: () => { cur.decisions[i] = v; bump(); } }), label);
         result = h('div', {}, `名冊中已有 ${c}：`, radio('same', '同一人（不新增）'), radio('different', '不同人（新增）'));
-      } else result = ROW_TEXT[s.d.code]?.(s.d, cur.rows) ?? s.d.code;
+      } else if (s.kind === 'new') result = '新增';
+      else result = ROW_TEXT[s.d.code]?.(s.d, cur.rows) ?? s.d.code;
       return h('tr', { dataset: { row: String(row.rowNo), status: s.kind } },
         h('td', {}, String(row.rowNo)), h('td', {}, Number.isNaN(row.seatNo) ? '—' : String(row.seatNo)), h('td', {}, row.displayName || '—'),
         h('td', { className: 'student-number' }, row.studentNumber ?? '—'), h('td', {}, result));
