@@ -290,3 +290,55 @@ test.describe('前置文件 §12：重新讀取的目標＝該班完整名冊', 
     await expect(page.getByTestId('roster-table').locator('tbody tr')).toHaveCount(5);
   });
 });
+
+test.describe('前置文件 §10：來源工作階段與未確認序列的隔離（REV-033、REV-041）', () => {
+  async function readyTeacher(browser, label) {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    const { acct, w } = await newTeacher(p, label);
+    await ctx.close();
+    return { acct, w };
+  }
+  async function switchTo(page, acct) {
+    await page.evaluate((b) => window.__cmTest.signInAs(b, true), acct);
+    await expect(page.getByTestId('account')).toContainText(acct.email);
+    await expect.poll(() => page.evaluate(() => window.__cmTest.snapshot()?.phase)).toBe('ready');
+    await settled(page);
+  }
+
+  test('預覽的名冊讀取回來時已換成 B：不顯示預覽、B 沒有任何寫入', async ({ browser, page }) => {
+    const b = await readyTeacher(browser, 'm5sb');
+    const t = await teacherWithClass(page, 'm5sa');
+    await page.goto(t.importUrl);
+    await settled(page);
+    await page.getByLabel(/或貼上名冊/).fill(lines(3));
+    await page.getByTestId('import-read-paste').click();
+    await arm(page, 'read', 'hold', { only: 'roster', after: true });
+    await page.getByTestId('import-preview').click();
+    await expect.poll(() => page.evaluate(() => window.__cmTest.readHoldReached())).toBe(true);
+    await switchTo(page, b.acct);
+    const before = await io(page);
+    await page.evaluate(() => window.__cmTest.releaseAll());
+    await page.waitForTimeout(600);
+    expect(await io(page)).toEqual(before);
+    await expect(page.getByTestId('import-preview-form')).toHaveCount(0);
+    expect((await adminDb.collection(`workspaces/${b.w}/students`).get()).size).toBe(0);
+  });
+
+  test('匯入送出中換成 B：之後的批次不送出；B 沒有任何寫入；A 只有已提交的批次', async ({ browser, page }) => {
+    const b = await readyTeacher(browser, 'm5qb');
+    const t = await teacherWithClass(page, 'm5qa');
+    await pasteImport(page, t.importUrl, lines(9));
+    await arm(page, 'submit', 'hold');
+    const before = await io(page);
+    await page.getByTestId('import-confirm').click();
+    await expect.poll(async () => (await io(page)).submit).toBe(before.submit + 1);
+    await page.evaluate((x) => window.__cmTest.signInAs(x, true), b.acct);
+    await page.evaluate(() => window.__cmTest.releaseAll());
+    await expect(page.getByTestId('account')).toContainText(b.acct.email);
+    await expect(page.locator('.result-card')).toHaveCount(0);
+    await page.waitForTimeout(600);
+    expect((await adminDb.collection(`workspaces/${b.w}/students`).get()).size).toBe(0);
+    expect((await enrollments(t.w, t.c)).length).toBeLessThanOrEqual(4); // 第 1 批之後沒有再送出
+  });
+});
