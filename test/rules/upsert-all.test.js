@@ -28,6 +28,8 @@ const payloads = {
   empty: () => ({}),
   status: () => ({ status: 'active', lastOperationId: op }),
   revoked: () => ({ status: 'revoked', version: 2, lastOperationId: op }),
+  // M5（D-44）：帶學號的不完整學生文件
+  studentNumber: () => ({ studentId: 'NEW', displayName: '虛構', studentNumber: '0012345', status: 'active', lastOperationId: op }),
 };
 const cmds = ['workspace.bootstrap', 'allowlist.add', 'allowlist.revoke', 'principal.disable', 'class.create', 'class.update', 'class.archive',
   'roster.add', 'roster.deactivate', 'roster.changeSeat', 'schedule.update', 'timetableSlot.set', 'timetableChange.set',
@@ -36,6 +38,11 @@ const cases = [];
 for (const who of ['stranger', 'a17', 'sc01', 'admin']) {
   for (const p of paths) for (const [pn, f] of Object.entries(payloads)) cases.push([who, p, pn, f()]);
   for (const t of cmds) cases.push([who, `${W}/operationReceipts/${randomUUID()}`, `receipt:${t}`, { commandType: t, targetType: 'class', targetId: 'classes/CLASS-606-SC01', classId: 'CLASS-606-SC01', intent: {} }]);
+  // M5（D-44）：roster.add 收據的 items 帶學號，但沒有對應的學生與在籍
+  cases.push([who, `${W}/operationReceipts/${randomUUID()}`, 'receipt:roster.add+studentNumber', {
+    commandType: 'roster.add', targetType: 'roster', targetId: 'classes/CLASS-606-SC01/meta/roster', classId: 'CLASS-606-SC01',
+    intent: { source: 'import', items: [{ studentId: 'X', enrollmentId: 'Y', seatNo: 1, displayName: '虛構', studentNumber: '001' }], studentIds: ['X'], enrollmentIds: ['Y'], seatNos: [1] },
+  }]);
 }
 it('所有集合：不符合樣板的 upsert 一律 permission-denied（不逾時）', async () => {
   const hangs = [];

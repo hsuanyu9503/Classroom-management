@@ -121,7 +121,8 @@ export function rosterAdd({ actor, workspaceId: w, classId: c, source, items, ex
   if (!Array.isArray(items) || items.length < 1 || items.length > MAX_ROSTER_BATCH) {
     throw invalid(`一批名冊必須是 1–${MAX_ROSTER_BATCH} 人`);
   }
-  const clean = items.map(({ studentId, enrollmentId, seatNo, displayName }) => ({ studentId, enrollmentId, seatNo, displayName }));
+  // 學號（D-44、D-62）：選填，一律以文字保存；沒有＝null
+  const clean = items.map(({ studentId, enrollmentId, seatNo, displayName, studentNumber = null }) => ({ studentId, enrollmentId, seatNo, displayName, studentNumber }));
   return command({
     operationId, actor, commandType: 'roster.add', targetType: 'roster', targetId: `classes/${c}/meta/roster`,
     targetPath: rosterPath(w, c), workspaceId: w, classId: c, expectedVersion,
@@ -241,7 +242,7 @@ export function apply(cmd, { before, reads }) {
         extra: i.items.flatMap((s) => [
           {
             path: studentPath(w, s.studentId),
-            data: { studentId: s.studentId, workspaceId: w, displayName: s.displayName, status: 'active', createdAt: TS, createdBy: cmd.principalId, version: 1, ...stamp(cmd) },
+            data: { studentId: s.studentId, workspaceId: w, displayName: s.displayName, studentNumber: s.studentNumber ?? null, status: 'active', createdAt: TS, createdBy: cmd.principalId, version: 1, ...stamp(cmd) },
           },
           {
             path: enrollmentPath(w, s.enrollmentId),

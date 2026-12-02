@@ -153,7 +153,7 @@ export async function rosterAdd(env, owner, { w, c, students, source = 'import' 
     (op) => ({
       path: `workspaces/${w}/students/${s.studentId}`,
       data: {
-        studentId: s.studentId, workspaceId: w, displayName: s.displayName, status: 'active', createdAt: ST(),
+        studentId: s.studentId, workspaceId: w, displayName: s.displayName, studentNumber: s.studentNumber ?? null, status: 'active', createdAt: ST(),
         createdBy: owner.uid, version: 1, lastOperationId: op, updatedAt: ST(), updatedBy: owner.uid,
       },
     }),
@@ -172,7 +172,7 @@ export async function rosterAdd(env, owner, { w, c, students, source = 'import' 
     commandType: 'roster.add',
     intent: {
       source,
-      items: students.map((s) => ({ studentId: s.studentId, enrollmentId: s.enrollmentId, seatNo: s.seatNo, displayName: s.displayName })),
+      items: students.map((s) => ({ studentId: s.studentId, enrollmentId: s.enrollmentId, seatNo: s.seatNo, displayName: s.displayName, studentNumber: s.studentNumber ?? null })),
       studentIds: students.map((s) => s.studentId),
       enrollmentIds: students.map((s) => s.enrollmentId),
       seatNos: students.map((s) => s.seatNo),
