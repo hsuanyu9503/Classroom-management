@@ -13,7 +13,7 @@
 | `c6ce896` | 第三組：E2E `test/e2e/review-pr12-r1c.spec.js`（3/3 在 `6cd8931` 失敗）、REV-040、REV-042 修正與文件 |
 | （本文件所在 commit） | 逐項回覆、四種尺寸截圖更新 |
 
-**負責人決策**（2026-12-02）：D-53（同一頁草稿，接受）、D-54（0 節仍是上課日，選項 A）、D-55（國定假日內建清單＋差異預覽）、D-56（D42-Q7 列為 W1-B／W1-C Gate）。記錄在 HANDOFF §3.1、D-42 決策文件 §12。
+**負責人決策**（2026-12-02）：D-53（同一頁草稿，接受）、D-54（0 節仍是上課日）、D-55（國定假日內建清單＋差異預覽）、D-56（D42-Q7 列為 W1-B／W1-C Gate）。記錄在 HANDOFF §3.1、D-42 決策文件 §12。
 
 **修正限制的遵守**：未修改或放寬 `firestore.rules`；未修改 M2 核心（`submit.js`、`operation.js`、`sequence.js`、`timetable.js`、`template.js`）；M3 的 isolate／cleanup／held／epoch／signOutIntent 生命週期未改動（只新增 `origin()`、`isOrigin()`、`admit()`、`sequenceStatus` 的一個狀態）；D-42 資料路徑不變；未開始 M5、W1-B、W1-C；只用虛構資料與 Emulator。
 
@@ -70,7 +70,7 @@
 ## REV-038｜零節次與既有課表
 
 - **Root Cause**：畫面把 0 節稱為「不上課」，與 D-42 的判斷（0 節仍是上課日）不一致；週末的欄只在有節數時顯示，節數改成 0 後既有的週末格子從課表消失。
-- **Fix**（D-54 選項 A）：選項改稱「0 節」；週末有既有格子時仍顯示該欄並標示「超過當天節數」；今天的課與調課頁在 0 節的日子說明「這天的節數設定是 0 節（仍算上課日）」。`resolveDay` 不變。
+- **Fix**（D-54）：選項改稱「0 節」；週末有既有格子時仍顯示該欄並標示「超過當天節數」；今天的課與調課頁在 0 節的日子說明「這天的節數設定是 0 節（仍算上課日）」。`resolveDay` 不變。
 - **Regression Test**：E2E `review-pr12-r1b.spec.js`「0 節」；單元 `test/unit/calendar.test.js`「0 節（D-54）」3 項（`resolveDay`、`nextSchoolDay`、封存＋超過）。
 - **Test Result**：修正前 E2E 失敗（「不上課」）；修正後通過；單元 22/22。
 - **Remaining Risk**：無。
