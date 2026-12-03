@@ -29,7 +29,7 @@ export function harness({ plan = {} } = {}) {
     async terminateDb() {},
   };
   const data = {
-    async checkAccess(_db, user) { return ready(user); },
+    async checkAccess(_db, user) { log.push(`check:${user.uid}`); return ready(user); },
     async submitCommand(db, cmd) {
       inFlight += 1;
       const key = cmd.intent.slotKey ?? cmd.commandType;

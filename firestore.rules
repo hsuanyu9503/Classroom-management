@@ -26,6 +26,9 @@ service cloud.firestore {
     // 收據逐筆 getAfter 在籍、在籍再 getAfter 學生；5 人時收據規則超過每份文件 1000 個運算式。
     // 存取份數：整個請求固定 9 份＋每人 2 份 ≤ 20；收據 4＋N ≤ 10；在籍 6 ≤ 10。
     function maxRosterBatch() { return 4; }
+    // 學號（D-44、D-62）：選填；有值時 1–20 字英數字（一律以文字儲存，保留開頭的 0）。
+    // 同一空間內的唯一性無法由 Rules 跨文件比對，由送出前的伺服器讀取檢查（D-62）。
+    function studentNumberOk(v) { return v == null || (v is string && v.matches('^[A-Za-z0-9]{1,20}$')); }
     function maxPeriods() { return 10; }
     function weekdays() { return ['1', '2', '3', '4', '5', '6', '7']; }  // ISO：1＝星期一…7＝星期日
     function periodKeys() { return ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']; }
@@ -785,11 +788,12 @@ service cloud.firestore {
 
         allow create: if owner(w)
           && validId(s)
-          && exactKeys(['studentId', 'workspaceId', 'displayName', 'status', 'createdAt', 'createdBy',
+          && exactKeys(['studentId', 'workspaceId', 'displayName', 'studentNumber', 'status', 'createdAt', 'createdBy',
                         'version', 'lastOperationId', 'updatedAt', 'updatedBy'])
           && d().studentId == s
           && d().workspaceId == w
           && nonBlank(d().displayName, 50)
+          && studentNumberOk(d().studentNumber)
           && d().status == 'active'
           && d().createdAt == request.time
           && d().createdBy == uid()
@@ -826,11 +830,12 @@ service cloud.firestore {
           && d().classId == opIn(w).classId
           && classActive(w, d().classId)
           && (opIn(w).commandType == 'roster.add'
-            // 學生必須在本次操作中建立；姓名與 items 一致（REV-001、REV-002）
+            // 學生必須在本次操作中建立；姓名、學號與 items 一致（REV-001、REV-002、D-44）
             ? (en in opIn(w).intent.enrollmentIds
                && getAfter(studentPath(w, d().studentId)).data.lastOperationId == d().lastOperationId
                && {'enrollmentId': en, 'studentId': d().studentId, 'seatNo': d().seatNo,
-                   'displayName': getAfter(studentPath(w, d().studentId)).data.displayName} in opIn(w).intent.items)
+                   'displayName': getAfter(studentPath(w, d().studentId)).data.displayName,
+                   'studentNumber': getAfter(studentPath(w, d().studentId)).data.studentNumber} in opIn(w).intent.items)
             : (opIn(w).commandType == 'roster.changeSeat'
                && opIn(w).intent.newEnrollmentId == en
                && opIn(w).intent.studentId == d().studentId

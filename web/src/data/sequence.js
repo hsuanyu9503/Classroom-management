@@ -11,10 +11,12 @@
 //   - 查詢失敗或被拒＝保留「結果尚未確認」／「目前無法存取」，**不自動重送**；
 //   - 使用者明確要求時（run({ resendUnconfirmed: true })）才以同一命令重送。
 // - stopOnFailure：名冊必須停在第一個未完成的步驟（版本串接）；課表格子彼此獨立可繼續。
+// - abandon()（PR #15 REV-046，名冊的保守停止）：使用者明確結束時，把**從未凍結**的步驟（等待送出、尚未送出）標為
+//   已結束（cancelled），不送出；有結果不明的步驟、執行中、或步驟已有凍結的命令時拒絕（不刪除、不假裝完成）。
 import { SubmitStatus, classifyError } from './errors.js';
 import { immutableCopy } from './values.js';
 
-export const StepStatus = Object.freeze({ PENDING: 'pending', NOT_SENT: 'not_sent', ...SubmitStatus });
+export const StepStatus = Object.freeze({ PENDING: 'pending', NOT_SENT: 'not_sent', CANCELLED: 'cancelled', ...SubmitStatus });
 const UNRESOLVED = new Set([SubmitStatus.UNKNOWN, SubmitStatus.UNKNOWN_FORBIDDEN]);
 const FAILED = new Set([SubmitStatus.CONFLICT, SubmitStatus.FORBIDDEN, SubmitStatus.MISMATCH, SubmitStatus.ERROR]);
 
@@ -91,7 +93,7 @@ export function createSequence(steps, { freeze, submit, query, stopOnFailure }) 
 
   async function runStep(s, { resendUnconfirmed }) {
     if (s.status === StepStatus.COMPLETED) return true;
-    if (FAILED.has(s.status)) return false;
+    if (FAILED.has(s.status) || s.status === StepStatus.CANCELLED) return false;
 
     if (UNRESOLVED.has(s.status)) {
       const q = await safeQuery(s.command);
@@ -134,6 +136,7 @@ export function createSequence(steps, { freeze, submit, query, stopOnFailure }) 
       completed: count(StepStatus.COMPLETED),
       pending: count(StepStatus.PENDING),
       notSent: count(StepStatus.NOT_SENT),
+      cancelled: count(StepStatus.CANCELLED),
       unresolved: steps.filter((x) => UNRESOLVED.has(x.status)).length,
       failed: steps.filter((x) => FAILED.has(x.status)).length,
       done: steps.every((x) => x.status === StepStatus.COMPLETED),
@@ -157,5 +160,18 @@ export function createSequence(steps, { freeze, submit, query, stopOnFailure }) 
       return running;
     },
     getState: snapshot,
+    /**
+     * 結束這個序列（REV-046）：還沒凍結的步驟不再送出。只在沒有執行中、沒有結果不明的步驟時允許；
+     * 已完成、失敗的步驟與它們的命令、收據保持不變。
+     * @returns {boolean} 是否有步驟被結束
+     */
+    abandon() {
+      if (running) return false;
+      if (state.some((s) => UNRESOLVED.has(s.status))) return false;
+      const open = state.filter((s) => s.status === StepStatus.PENDING || s.status === StepStatus.NOT_SENT);
+      if (!open.length || open.some((s) => s.command)) return false;
+      for (const s of open) { s.status = StepStatus.CANCELLED; s.stage = 'abandon'; s.code = null; s.quota = false; s.result = null; }
+      return true;
+    },
   };
 }

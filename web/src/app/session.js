@@ -54,6 +54,9 @@ export const Transition = Object.freeze({
 
 /** 送出被 Rules 拒絕：重新確認帳號（SPEC §4.2 第 4 點） */
 const DENIED = new Set([SubmitStatus.FORBIDDEN, SubmitStatus.UNKNOWN_FORBIDDEN]);
+// 送出前的讀取被拒（步驟尚未送出；PR #15 REV-047）：與送出被拒一樣重新確認自己的帳號
+const PERMISSION_CODES = new Set(['permission-denied', 'unauthenticated']);
+const deniedStep = (x) => DENIED.has(x.status) || (x.status === 'not_sent' && PERMISSION_CODES.has(x.code));
 const UNRESOLVED = new Set([SubmitStatus.UNKNOWN, SubmitStatus.UNKNOWN_FORBIDDEN]);
 /** 建立個人空間確定沒有寫入的結果：可以讓使用者建立新的操作再試一次 */
 const DEFINITELY_NOT_WRITTEN = new Set([SubmitStatus.FORBIDDEN, SubmitStatus.CONFLICT, SubmitStatus.ERROR]);
@@ -100,6 +103,8 @@ export function sequenceStatus(snap) {
   if (snap.steps.some((x) => x.status === SubmitStatus.FORBIDDEN)) return SubmitStatus.FORBIDDEN;
   if (snap.steps.some((x) => x.status === SubmitStatus.ERROR)) return SubmitStatus.ERROR;
   if (snap.steps.some((x) => x.status === SubmitStatus.CONFLICT)) return SubmitStatus.CONFLICT;
+  // 使用者結束了這個序列（REV-046）：其餘步驟沒有送出；不是完成，也不再需要處理
+  if (snap.steps.some((x) => x.status === 'cancelled')) return 'cancelled';
   if (snap.steps.every((x) => x.status === SubmitStatus.COMPLETED)) return SubmitStatus.COMPLETED;
   return SubmitStatus.UNKNOWN; // 不認得的步驟狀態：不當成完成
 }
@@ -166,7 +171,7 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       if (s.quota) set({ quota: true });
       else emit();
       if (s.phase !== OperationPhase.READY) return;
-      const denied = entry.seq ? s.snapshot.steps.some((x) => DENIED.has(x.status)) : DENIED.has(s.status);
+      const denied = entry.seq ? s.snapshot.steps.some(deniedStep) : DENIED.has(s.status);
       if (entry.kind === 'bootstrap' && s.status === SubmitStatus.COMPLETED) {
         // 完成後重新讀取（SPEC §4.3：依重新讀取的實際結果顯示）
         void runCheck({ justActivated: true });
@@ -200,9 +205,10 @@ export function createSession({ platform, data, faults = null, options = {} }) {
    * 隔離、收尾、保留、重新綁定與退役的規則因此一體適用（REV-013-R3：未完成的序列同帳號重新登入時保留並續傳，
    * 換帳號或登出時捨棄）。
    */
-  function newSequence(kind, label, steps, { stopOnFailure = false, freeze } = {}) {
+  function newSequence(kind, label, steps, { stopOnFailure = false, freeze, abandonable = false } = {}) {
     seqN += 1;
-    const entry = { id: `seq-${seqN}`, kind, label, op: null, seq: null, uid: current.uid, epoch: current.epoch, closed: false, restored: false };
+    // abandonable：可以由使用者結束（名冊的保守停止，REV-046）；M4 的序列沒有這個動作
+    const entry = { id: `seq-${seqN}`, kind, label, op: null, seq: null, uid: current.uid, epoch: current.epoch, closed: false, restored: false, abandonable: !!abandonable };
     const subs = new Set();
     let running = null;
     const adapter = {
@@ -222,9 +228,24 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       for (const fn of [...subs]) { try { fn(adapter.getState()); } catch { /* 忽略 */ } }
     };
     const io = (fn) => (...args) => (bound(entry) ? fn(...args) : sessionClosed()).finally(notify);
+    /**
+     * 凍結前的讀取（PR #15 REV-044）：綁定這個序列「目前所屬」的工作階段，而不是頁面開始時的 epoch，也不是全域的 context()。
+     * 同一個帳號重新登入恢復（rebind）後以新的 Firestore 實例讀取；換帳號或登出後不開始新的讀取，
+     * 讀取開始後才失效的（晚到的結果）一律丟棄，不凍結、不送出。
+     * PR #15 REV-044-R2：fn 真正開始前（microtask 之後）再檢查一次；fn 取得 alive()，多段讀取在每一段開始前檢查，
+     * 失效後不發出後面的查詢（資料層不依賴全域的工作階段狀態，只呼叫傳入的 alive）。
+     */
+    const read = (fn) => {
+      if (!bound(entry)) return sessionClosed();
+      const db = current.db;
+      const alive = () => !!bound(entry) && current.db === db;
+      return Promise.resolve()
+        .then(() => (alive() ? fn(db, hooksFor('read'), alive) : sessionClosed()))
+        .then((v) => (alive() ? v : sessionClosed()));
+    };
     entry.seq = createSequence(steps, {
       stopOnFailure,
-      freeze,
+      freeze: freeze ? (step, ctx) => (bound(entry) ? freeze(step, { ...ctx, read }) : sessionClosed()) : undefined,
       submit: io((c, opts) => data.submitCommand(current.db, c, { ...opts, hooks: hooksFor('submit') })),
       query: io((c) => data.queryReceipt(current.db, c, { hooks: hooksFor('query') })),
     });
@@ -236,6 +257,13 @@ export function createSession({ platform, data, faults = null, options = {} }) {
       running = entry.seq.run(opts).finally(() => { running = null; notify(); });
       notify();
       return running;
+    };
+    /** 結束這個序列（REV-046）：只在所屬的工作階段、沒有執行中時；未凍結的步驟不再送出 */
+    entry.abandon = () => {
+      if (!entry.abandonable || running || !bound(entry)) return false;
+      const ok = entry.seq.abandon();
+      notify();
+      return ok;
     };
     set({ operations: [...state.operations, entry] });
     watch(entry);
@@ -628,10 +656,28 @@ export function createSession({ platform, data, faults = null, options = {} }) {
      * 多步的受控寫入（多格課表、多筆日曆）：每一步各自凍結 operationId，逐步顯示結果（REV-012）。
      * @param {{ key: string, command: object, meta?: object }[]} steps
      */
-    startSequence(kind, label, steps, { origin, ...options } = {}) {
-      const blocked = admit(origin, steps.map((x) => x.command));
+    startSequence(kind, label, steps, { origin, scope, ...options } = {}) {
+      // 每一步送出前才凍結的序列（M5 名冊匯入，REV-010）：開始時還沒有命令，改為核對宣告的範圍（scope），
+      // 並在每一步凍結後再核對命令屬於來源（帳號與空間）；不屬於＝這一步錯誤，不送出
+      const frozenLater = typeof options.freeze === 'function';
+      const blocked = admit(origin, frozenLater ? [scope ? { principalId: scope.principalId, workspaceId: scope.workspaceId } : null] : steps.map((x) => x.command));
       if (blocked) return { blocked };
+      if (frozenLater && steps.some((x) => x.command)) return { blocked: 'invalid' };
       if (!prepareSlot()) return { blocked: 'pending' };
+      if (frozenLater) {
+        const freeze = options.freeze;
+        options = {
+          ...options,
+          freeze: async (step, ctx) => {
+            const r = await freeze(step, ctx);
+            const c = r?.command;
+            if (c && (c.principalId !== origin.uid || c.workspaceId !== origin.workspaceId)) {
+              return { status: SubmitStatus.ERROR, code: 'COMMAND_NOT_FROM_ORIGIN' };
+            }
+            return r;
+          },
+        };
+      }
       const entry = newSequence(kind, label, steps, options);
       entry.run();
       return { entry };

@@ -31,6 +31,13 @@ describe('名冊匯入的批次大小（REV-001：雙向驗證後實測）', () 
     assert.equal(snap.size, 15 + 4);
   });
 
+  it('一批 4 人、每人 20 字學號（D-44）：仍在存取份數與運算式上限內', async () => {
+    const four = students(4, 'N').map((x, i) => ({ ...x, studentNumber: `A${String(i).padStart(19, '0')}` }));
+    const { writes } = await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: four });
+    assert.equal(writes.length, 13);
+    await assertSucceeds(commit(dbAs(env, USERS.sc01), writes));
+  });
+
   it('一批 5 人被拒絕（上限 4）', async () => {
     const { writes } = await cmd.rosterAdd(env, USERS.sc01, { ...SC01, students: students(5) });
     await assertFails(commit(dbAs(env, USERS.sc01), writes));

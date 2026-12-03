@@ -101,7 +101,7 @@ workspaces/{wid}/auditLog/{operationId}                       成功操作的稽
 - **`principals/{uid}`**：`status`（`active`／`disabled`）、`displayName`、`email`、`homeWorkspaceId`、`createdAt`。
 - **`workspaces/{wid}`**：`ownerUid`、`type`（`personal`）、`createdAt`。
 - **`classes/{cid}`**：`workspaceId`、`classId`（與路徑一致）、`name`、`termId`（例如 `115-1`）、`teachingRole`（`homeroom_teacher`／`subject_teacher`，建立後不能改）、`subject`（科任班必填）、`status`（`active`／`archived`）、`createdAt`、`version`。
-- **`students/{studentId}`**（M1）：`studentId`、`workspaceId`、`displayName`、`status`、`createdAt`、`createdBy`。W1-A 不提供改名。
+- **`students/{studentId}`**（M1）：`studentId`、`workspaceId`、`displayName`、`studentNumber`（M5，D-44、D-62：選填，null 或 1–20 字英數字，以文字保存）、`status`、`createdAt`、`createdBy`。W1-A 不提供改名。
 - **`enrollments/{enrollmentId}`**（M1）：`enrollmentId`、`workspaceId`、`classId`、`studentId`、`seatNo`（1–999 整數）、`status`（`active`／`inactive`＝停用／`ended`＝調整座號後結束）、`validFrom`、`validToExclusive`、`createdBy`。
 - **`classes/{cid}/meta/roster`**（M1）：名冊版本，`workspaceId`、`classId`、`version`。所有名冊操作都以它為目標，同一班的名冊修改因此排成一列（兩個分頁同時匯入時，後送出的版本衝突）。
 - **共同欄位**（M1）：受控寫入的目標文件都有 `version`、`lastOperationId`、`updatedAt`、`updatedBy`；附帶文件（建立個人空間時的 `workspaces/{wid}`、匯入時的學生與在籍）也帶 `lastOperationId`（及 `updatedAt`、`updatedBy`）。
@@ -250,7 +250,7 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 | `principal.disable` | `targetUid` | 目標路徑 |
 | `class.create` | `name`、`termId`、`subject`、`teachingRole` | 班級四個欄位 |
 | `class.update`／`class.archive` | `name`、`termId`、`subject`／（無） | 班級三個欄位／狀態 |
-| `roster.add` | `source`、`items[]`（`studentId`、`enrollmentId`、`seatNo`、`displayName`）、`studentIds`、`enrollmentIds`、`seatNos` | 每筆學生與在籍（雙向）、三份清單逐筆對應且不重複 |
+| `roster.add` | `source`、`items[]`（`studentId`、`enrollmentId`、`seatNo`、`displayName`、`studentNumber`）、`studentIds`、`enrollmentIds`、`seatNos` | 每筆學生與在籍（雙向；在籍端以 `{enrollmentId, studentId, seatNo, displayName, studentNumber}` 精確比對 items）、三份清單逐筆對應且不重複 |
 | `roster.deactivate` | `enrollmentId` | 在籍狀態 |
 | `roster.changeSeat` | `oldEnrollmentId`、`newEnrollmentId`、`studentId`、`newSeatNo` | 舊、新在籍 |
 | `schedule.update` | `periodsByWeekday`、`reviewTime` | 兩個欄位 |
@@ -381,6 +381,33 @@ isAdmin()             allowed() && activePrincipal() && platformAdmins/{uid} 存
 - **重新整理的提示標記**（D-50、REV-037）：`history.state` 只有一個布林值，每次畫面更新都依目前的歷史項目同步（換頁、上一頁、下一頁）。
 - **0 節**（D-54、REV-038）：平日 0 節仍是上課日；畫面稱「0 節」；週末有既有格子時課表仍顯示該欄並標示超過。
 - **平台管理者**（D-38）：`checkAccess` 在白名單項目 `platformAdmin == true` 且 `platformAdmins/{uid}` 存在時回 `isAdmin`，只用來顯示「使用者名單」；權限由 Rules 決定，一般老師直接開網址＝無法存取，管理者讀寫其他老師的空間一律被拒。
+
+### 6.5 名冊與匯入（M5，`web/src/data/roster*.js`、`web/src/ui/roster-pages.js`）
+
+| 模組 | 內容 | 依賴 Firebase |
+|---|---|---|
+| `data/roster-parse.js` | 貼上、CSV（UTF-8 fatal 優先、失敗改 Big5，D-59；`readCsv` 擋下替代字元與未關閉的引號）、欄位對應（標題或位置；`checkMapping`：必選、存在、不重複）、全形轉半形、學號以文字處理、上限 2 MB／200 人（D-60）、學號長度不一致與數字儲存格警告（D-62、PR #15 REV-048） | 否 |
+| `data/roster-excel.js` | `.xlsx` 的第一個工作表 → `{ table, numericCells }`（`parseNumber` 保留原始文字並標記數字儲存格，D-62）；讀取函式由呼叫者注入 | 否 |
+| `data/roster.js` | `planRosterImport`（D-44：有學號比空間內的學號，多位擁有者＝`NUMBER_AMBIGUOUS`；沒有學號時座號或姓名相同者（含同一份來源前面的列）逐筆由老師選「同一人／不同人」，並記錄確認時的候選人 `identity`；同一人不重建、座號不同只列出，D-61；姓名 50 字）、`rosterBatchFreezer`（每批送出前檢查座號、學號擁有者與候選人） | 否 |
+| `data/workspace.js` | `readRosterFull`（名冊版本＋本班全部在籍＋學生）、`findStudentsByNumber`、`readRosterForBatch`（先讀版本、再讀在籍、學號擁有者與同名的在籍 `named`） | 是 |
+| `ui/roster-pages.js` | R1 名冊（新增、停用、調整座號）、R2 匯入（來源 → 欄位對應 → 預覽與確認） | 否 |
+
+- **套件**（D-58）：`read-excel-file` 9.3.17（MIT），以動態 import 另外打包，只有匯入 Excel 時才載入；不使用 SheetJS `xlsx`。檔案只在瀏覽器記憶體中解析，不上傳、不寫入任何儲存空間。
+- **送出**：新增與匯入都是「每一步送出前才凍結」的序列（REV-010）：確認時一次凍結批次切分、每批 `operationId`、學生與在籍 ID；每批送出前以伺服器讀取最新名冊版本（作為 `expectedVersion`）、本班座號與這批學號的擁有者；座號被占用或學號已屬於其他學生＝這批衝突、不送出（REV-020、D-62）。`session.startSequence` 對這類序列核對宣告的範圍（`scope`），並在每一步凍結後再核對命令屬於來源（REV-033）。調整座號：送出前以伺服器讀取最新名冊檢查座號，並以讀到的版本送出。停用：以名冊版本送出。
+- **PR #15 第 1 輪**（`docs/reviews/PR15-review-1.md`）：
+  - 凍結前的讀取以 `ctx.read` 進行，綁定**序列目前所屬**的工作階段（`bound(entry)`，讀取前後都檢查；同帳號恢復後用新的 Firestore 實例；換帳號後不讀、晚到的丟棄）。命令的空間、班級、操作者仍來自原來源（REV-044）。
+  - 沒有學號的列：每批送出前以最新名冊重新找候選人（`studentId|status|seatNo`），與確認時不同＝衝突 `IDENTITY_CHANGED`（REV-045）。
+  - 名冊依序送出（`stopOnFailure: true`，負責人方案 A）：第一個未完成的批次停住後面所有批次；老師可「結束這次匯入」（`sequence.abandon()`：只把從未凍結的步驟標為 `cancelled`，有結果不明的步驟時不允許；整體狀態 `cancelled` 不是完成、不阻擋新的操作）。M4 的序列不受影響（REV-046）。
+  - 尚未送出的步驟以 `permission-denied`／`unauthenticated` 失敗＝重新確認帳號（REV-047）。
+- **PR #15 第 2 輪**（`docs/reviews/PR15-review-2.md`）：
+  - **讀取邊界**（REV-044-R2）：`ctx.read` 在 fn 開始前再檢查來源；fn 取得 `alive()`；`readRosterForBatch` 在每一段查詢開始前檢查，失效＝`SESSION_CLOSED`，不發出後面的查詢。
+  - **姓名**（D-65）：儲存與顯示＝原始文字（只去除前後空白）；比對＝`data/names.js normalizeNameForMatch`（NFC、全形 ASCII→半形、全形空白→半形空白、去除前後空白；不做 NFKC、簡繁、模糊比對，不移除內部空白或標點）。每批送出前，有沒有學號的列時讀本班未結束在籍（含停用）的學生資料（依 studentId），在記憶體中比對；在籍缺學生資料＝fail closed。只限本班，不新增欄位或索引。
+  - **決定**（REV-045-R2）：老師的「同一人／不同人」以 `bindDecision` 綁定預覽時的候選人簽章（既有學生 `student:studentId|status|seatNo`、同一份來源中的列 `row:來源列索引`）；候選人改變＝決定失效、須重新確認。送出時的 `identity` 以實際 studentId（來源列對應到計畫中的 studentId）在每批送出前重新檢查。
+- **學號唯一**（D-62）：Rules 無法跨文件比對；以預覽時與每批送出前的伺服器讀取檢查。同學號＝同一位學生，不重複建立；已在其他班或已停用＝列出、不新增（恢復在籍屬 W1-B，D-64）。
+- **重新讀取的目標**（前置文件 §12）：名冊命令的目標是該班的**完整名冊**讀取（`roster:{w}:{c}`）；一個匯入序列的所有批次都在同一班＝一個目標；只讀到單一學生、單一在籍、其他班或其他空間都不算（`ui/reread-targets.js`）。
+- **學號的顯示**（D-63）：只在名冊與匯入畫面。
+- **讀寫成本**（前置文件 §13）：Emulator 實測空班匯入 30 人（8 批）：寫入 100 份；用戶端讀取 209 次（預覽 3、每批送出前檢查 129、交易內讀取 16、完成後重新讀取 61）；另 Rules 的文件存取上限 132 次（每批 9＋每人 2）。PR #15 第 1 輪後：沒有學號時每批多一次同名查詢（30 人多 8 次），並讀本班全部在籍（含停用）；班上已有 30 人、沒有學號的 30 人匯入讀取 566 次（MEASURE-30-R1）。
+- **學號重複的競態**（D-62）：跨班同時寫入同一學號＝RESIDUAL RISK — OWNER ACCEPTED（PR #15 REV-050）；既有的重複由預覽、手動新增與每批送出前的檢查擋下（`NUMBER_AMBIGUOUS`）。
 
 ## 7. 技術選擇
 

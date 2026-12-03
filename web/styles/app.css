@@ -198,3 +198,13 @@ a { color: var(--color-primary); text-underline-offset: 0.2em; }
 .check-list { list-style: none; padding: 0; margin: 0.5rem 0; }
 .holiday-import { margin-top: 1rem; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* M5 名冊 */
+.inline-form { display: inline-flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; margin-right: 0.5rem; }
+.input-seat { width: 5.5rem; }
+.textarea { width: 100%; min-height: 8rem; font-family: inherit; }
+.student-number { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.roster-table td:last-child { white-space: normal; }
+.roster-table th, .roster-table td { white-space: nowrap; }
+.roster-table td:last-child { white-space: normal; min-width: 12rem; }
+[data-testid="import-rows"] td:nth-child(3) { min-width: 6em; }

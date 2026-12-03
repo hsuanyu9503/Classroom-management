@@ -23,6 +23,7 @@ import {
 import { HOLIDAY_KIND, holidaysFor as builtinHolidays } from '../data/holidays.js';
 import { h } from './dom.js';
 import { rereadStatus, targetsOfAll } from './reread-targets.js';
+import { createRosterPages } from './roster-pages.js';
 
 const ROLE = { homeroom_teacher: '導師班', subject_teacher: '科任班' };
 const WEEKDAY = ['', '一', '二', '三', '四', '五', '六', '日'];
@@ -49,7 +50,8 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
   // ───────────── 讀取快取 ─────────────
   let holidayPreview = null; // 國定假日預覽（只在記憶體；重新讀取資料後清除）：{ origin, year, status, token, items }
   let previewN = 0;
-  function reset() { ui.cache = new Map(); version += 1; holidayPreview = null; }
+  let roster = null; // M5 名冊頁（roster-pages.js），建立在下方
+  function reset() { ui.cache = new Map(); version += 1; holidayPreview = null; roster?.reset(); }
   const bump = () => { version += 1; shell.render(); };
   const changed = (key) => { if (pageDeps.has(key)) version += 1; };
   function handleReadFailure(err) {
@@ -182,7 +184,8 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
     return r;
   }
   const sendOp = (o, host, kind, label, cmd) => started(track(session.startOperation(kind, label, cmd, { origin: o }), [cmd]), host);
-  const sendSeq = (o, host, kind, label, steps, opts = {}) => started(track(session.startSequence(kind, label, steps, { origin: o, ...opts }), steps.map((x) => x.command)), host);
+  // targets：每一步送出前才凍結的序列（名冊匯入）開始時還沒有命令，由呼叫者以代表命令提供重新讀取的目標
+  const sendSeq = (o, host, kind, label, steps, { targets, ...opts } = {}) => started(track(session.startSequence(kind, label, steps, { origin: o, ...opts }), targets ?? steps.map((x) => x.command)), host);
   /** 非同步的準備：期間不能開始另一個送出；fn 回來後由呼叫者以 alive(o) 核對來源 */
   async function prepare(o, fn) {
     preparing = o;
@@ -208,9 +211,11 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       || st.operations.some((e) => e.op.getState().phase !== 'ready');
   }
   const gate = () => ({ disabled: submitBlocked(), dataset: { submit: '1' } });
+  // 注意：gate() 帶 dataset；同一個元素若還有自己的 dataset（例如 data-blocked），要在建立後另外設定
   function syncSubmit(root) {
     const off = submitBlocked();
-    for (const el of root.querySelectorAll('[data-submit]')) el.disabled = off;
+    // data-blocked：這個按鈕因為頁面本身的條件停用（例如匯入預覽還有錯誤），不因送出狀態恢復
+    for (const el of root.querySelectorAll('[data-submit]')) el.disabled = off || el.dataset.blocked === '1';
   }
   const nav = (page) => h('nav', { className: 'page-nav', 'aria-label': '頁面' },
     ...[
@@ -365,9 +370,9 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
         c.subject ? [h('dt', {}, '科目'), h('dd', {}, c.subject)] : null,
         h('dt', {}, '狀態'), h('dd', {}, c.status === 'archived' ? '已封存' : '使用中')),
       h('div', { className: 'actions' },
+        h('a', { className: 'btn btn-primary', href: `${classHref(r.workspaceId, r.classId)}/roster`, 'data-testid': 'roster-link' }, '名冊'),
         c.status === 'active' ? h('a', { className: 'btn', href: `${classHref(r.workspaceId, r.classId)}/settings`, 'data-testid': 'class-settings-link' }, '班級設定') : null,
-        h('a', { className: 'btn', href: '#/' }, '回到我的班級')),
-      h('p', { className: 'hint' }, '名冊等功能尚未提供（下一階段）。'));
+        h('a', { className: 'btn', href: '#/' }, '回到我的班級')));
   }
 
   function viewClassSettings(st, r) {
@@ -896,6 +901,8 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
       case 'changes': return rec('changes', () => viewChanges(st, r));
       case 'settings': return rec('settings', () => viewSettings(st, r));
       case 'users': return rec('users', () => viewUsers(st));
+      case 'roster': return rec('roster', () => roster.viewRoster(st, r));
+      case 'roster-import': return rec('roster-import', () => roster.viewImport(st, r));
       default: return rec('home', () => viewHome(st));
     }
   }
@@ -918,6 +925,11 @@ export function createPages({ session, win, ui, today, shell, holidays = builtin
    */
   const reread = (opId) => (opTargets.has(opId) ? rereadStatus(opTargets.get(opId), ui.cache) : { state: null, pending: 0, total: 0, href: null });
   const rereadState = (opId) => reread(opId).state;
+
+  roster = createRosterPages({
+    session, ui, h, load, bump, classData, heading, panel, operationsArea, viewInaccessible, loading, failed, field, textInput, select, formError,
+    begin, alive, actorOf, sendOp, sendSeq, prepare, readAs, readFailed, confirmAs, target, gate, classHref,
+  });
 
   return { view, reset, classList, rereadState, reread, syncSubmit };
 }

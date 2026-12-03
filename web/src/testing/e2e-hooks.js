@@ -69,13 +69,14 @@ export function installTestHooks(config) {
       else if (fault === 'quota') f = kind === 'submit' ? quotaExhausted(options) : readFault('resource-exhausted', options);
       else if (fault === 'unavailable') f = kind === 'query' ? queryUnavailable(options) : readFault('unavailable', options);
       else if (fault === 'denied') f = readFault('permission-denied', options);
-      else if (fault === 'hold') f = kind === 'query' ? holdQuery() : kind === 'read' ? holdRead(options) : holdSubmit();
+      else if (fault === 'hold') f = kind === 'query' ? holdQuery() : kind === 'read' ? holdRead(options) : holdSubmit(options);
       else throw new Error(`未知的注入：${fault}`);
       armed[kind].push(f);
       return typeof f.release === 'function' ? { release: () => f.release() } : {};
     },
     /** 讀取的暫停已經生效（讀取已送出；after＝伺服器已回應） */
     readHoldReached: () => armed.read.some((f) => typeof f.reached === 'function' && f.reached()),
+    submitHoldReached: () => armed.submit.some((f) => typeof f.reached === 'function' && f.reached()),
     // e2e 透過 page.evaluate 呼叫 release：保存最後一個 hold
     releaseAll() {
       for (const f of [...armed.submit, ...armed.query, ...armed.read]) if (typeof f.release === 'function') f.release();

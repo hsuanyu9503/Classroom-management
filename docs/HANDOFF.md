@@ -1,6 +1,6 @@
 # HANDOFF｜目前狀態、待決事項與開發順序
 
-> 最近更新：2026-12-01　｜　這是最新狀態快照，不是聊天紀錄。每次交付後更新。
+> 最近更新：2026-12-02　｜　這是最新狀態快照，不是聊天紀錄。每次交付後更新。
 
 ## 1. 目前狀態
 
@@ -15,7 +15,8 @@
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - **M4 班級、課表與日曆**（PR #12，L3）：**已合併**，merge commit `7c6012f`（2026-12-02；Final Reviewed Head `39d2685`，ChatGPT 四輪 L3 獨立審查 → APPROVED（現行啟用功能）；合併的 Head `b7f58ef`＝`39d2685`＋只改文件的收尾 commit，負責人確認後重新授權；`main` push CI run 46795663006 三個 job 通過）。紀錄：`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`、`PR12-final.md`。負責人決策 D-53～D-56（§3.1）。**延後**：REV-039 與 REV-036-R4-C3 併入 DATA-HOL-115（DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE，未修正、未關閉）；國定假日批次匯入維持停用，老師逐日加入例外日。
-- 下一步：**M5**（名冊與匯入；開工前置見 `docs/plans/M5-pre-implementation.md`，待負責人確認其中的規格缺口後，從最新 `main` 建立 `claude/*` 分支）→ M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
+- **M5 名冊與匯入**（PR #15，`claude/m5-roster`，L3，D-57）：第 1 輪獨立審查（Reviewed Head `43ceff9`）REQUEST CHANGES；第 2 輪複驗（Reviewed Head `616df21`）REQUEST CHANGES：REV-046、047、048 CLOSED，REV-050 ACCEPTED；REV-044-R2、REV-045-R2 與姓名比對方案 B（D-65）已修正，**待第 3 輪複驗**，合併未授權。紀錄：`docs/reviews/PR15-review-1.md`、`PR15-review-2.md`。負責人決策（2026-12-02）：REV-046 方案 A（名冊保守停止）、REV-048 方案 A（Excel 數字學號須明確確認，不補零）、REV-050 方案 A（維持 D-62；跨班同時寫入的學號重複＝**RESIDUAL RISK — OWNER ACCEPTED**，既有的學號重複須偵測並擋下）。決策依 D-57～D-64；新增套件 `read-excel-file` 9.3.17（MIT）。
+- 下一步：M5 審查與合併 → M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -98,6 +99,7 @@
 | D-62 | **學號格式**（G-6）：1–20 字英數字，一律以**文字**讀取（Excel 數字儲存格須保留開頭的 0）；同一份來源中學號長度不一致時在預覽提醒；同一空間內同學號＝同一位學生；唯一性以送出前的伺服器讀取檢查（Rules 無法跨文件比對） | M5 前置 §5、§6 |
 | D-63 | **學號只顯示在名冊與匯入畫面**（G-7），不顯示在點名、作業畫面 | M5 前置 §14 |
 | D-64 | **停用學生的恢復**（G-8）：W1-A 不提供；**W1-B 開工前必須提供「恢復在籍」**（沿用原 `studentId`，讓作業與點名紀錄不斷開），列入 W1-B 開工 Gate | HANDOFF §4 |
+| D-65 | **姓名比對方案 B**（2026-12-02，PR #15 第 2 輪）：統一姓名比對規則，保留原始姓名文字。所有入口只去除前後空白後儲存（不半形化、不寫入比對結果、不改寫既有姓名）；同名比對以 `normalizeNameForMatch`（NFC、全形 ASCII→半形、全形空白→半形空白、去除前後空白；不做 NFKC、簡繁、模糊比對、不移除內部空白或標點）；比對相同只是候選，仍由老師選擇（D-44）；每批送出前讀本班未結束在籍的學生資料在記憶體中比對 | `docs/reviews/PR15-review-2.md`、ARCHITECTURE §6.5 |
 
 審查暫用編號對照（PR #6）：C-1＝D-45、C-2＝D-46、C-3＝D-47、C-4＝D-48、C-5＝D-49、C-6＝D-50、C-7＝D-51、R-01＝D-52。
 | D-10 | **部署模式 A、B 都支援，外校優先 B**：負責人與同校同事共用負責人的專案（A）；外校朋友各自建立 Firebase 專案自架（B） | ARCHITECTURE §10 |
@@ -136,7 +138,7 @@
 | M2 ✅ PR #4 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
 | M3 ✅ PR #6（`8430cf6`） | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
 | M4 ✅ PR #12（`7c6012f`） | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
-| M5 | 名冊與匯入（Excel／CSV／貼上） | L3（D-57） | 第 5 項；＋**§4.1 Gate：REV-010** |
+| M5 🔍 `claude/m5-roster` | 名冊與匯入（Excel／CSV／貼上） | L3（D-57） | 第 5 項；＋**§4.1 Gate：REV-010** |
 | M6 | E2E 全部＋四種尺寸截圖＋DESIGN §6 清單 | L2 | 全部；結果分「已通過／未執行／只經人工檢視」 |
 
 W1-B（作業）在 W1-A 完成後接續（**開工 Gate：D-64「恢復在籍」已提供**）：M7 Rules＋資料層、M8 日曆與批改時間、M9 作業清單與登記（含自動轉缺交）、M10 學生紀錄與總覽、M11 E2E。W1-C（點名與請假）接續：M12 Rules＋資料層、M13 請假紀錄（導師班）、M14 今日點名（導師班）、M15 節次點名（科任班）、M16 統計與匯出、M17 E2E。
@@ -150,7 +152,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **回應遺失**（SPEC §5 第 10 項）：測試注入「交易成功後回應遺失」→ 顯示「結果尚未確認」→ 查詢結果取得同一份收據 → 只有一次修改。
 - **版本衝突**（SPEC §5 第 8 項）：`expectedVersion` 不符 → `VERSION_CONFLICT`，不覆蓋；重新讀取後由使用者建立**新**操作。
 
-**REV-010｜M2、M5：名冊分批匯入**　狀態：M2 資料層部分已實作與測試（`roster.js`、`sequence.js`、`test/data/sequence.test.js`）；畫面與 E2E 在 M5
+**REV-010｜M2、M5：名冊分批匯入**　狀態：M2 資料層部分已實作與測試（`roster.js`、`sequence.js`、`test/data/sequence.test.js`）；**M5 畫面與 E2E 已實作**（`ui/roster-pages.js`、`test/e2e/m5.spec.js`：第 N 批回應遺失、座號被占用、版本衝突、無權限；`test/data/roster-m5.test.js`）；待審查
 - **分批**：每批最多 4 人（D-40），依序送出，同一班同時只有一批在處理。
 - **逐批版本**：每批以最新的 `meta/roster` 版本作為 `expectedVersion`。衝突時重新讀取名冊、重新檢查，才能為剩下的人建立新的批次操作；不得自動覆蓋。
 - **座號檢查**：每批送出前，與「最新名冊＋本次已完成的批次」比對座號與學生是否重複（Rules 只檢查同一批之內）。
@@ -193,7 +195,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **不得**直接套用「依月份（或其他群組）去重後任一鍵讀到即算」的判斷（REV-036-R4-C3 的缺陷）來確認多筆名冊目標；須以實際修改的資料目標與必要的讀取範圍判定是否已重新讀取。
 - 開工前置：`docs/plans/M5-pre-implementation.md`。
 
-**REV-020｜M5：既有座號檢查與重複匯入辨識**（PR #4 審查第 1 輪）
+**REV-020｜M5：既有座號檢查與重複匯入辨識**（PR #4 審查第 1 輪）　狀態：**M5 已實作**：匯入、貼上、手動新增都走每批送出前的伺服器檢查（座號與學號擁有者）；調整座號送出前以伺服器讀取檢查並以讀到的版本送出；D-44 取代暫定的「同座號＋同姓名」；E2E 涵蓋座號已被占用、檢查後名冊被改、重複匯入（`test/e2e/m5.spec.js`）；待審查
 - 所有名冊新增與座號調整的入口（匯入、貼上、手動新增、調整座號）都必須在送出前，以**伺服器讀取**的最新名冊檢查既有座號，並以 `meta/roster` 版本保證「檢查之後名冊被改就衝突」。
 - **重複匯入的辨識策略必須明確定義，並經負責人確認**；不得直接依姓名推定學生身分。目前 `planRosterImport` 以「同座號＋同姓名」列為 `ALREADY_IN_ROSTER`，是**暫定**做法，M5 須改為 **D-44**：有學號比學號；沒有學號時座號或姓名相同者逐筆由老師確認。
 - **驗收**：每個入口都有「座號已被占用」「檢查後名冊被改」「重複匯入」的 E2E。
@@ -267,6 +269,54 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **Rules 是唯一防線**：沒有伺服器程式可以補救，Rules 測試的完整度直接決定安全性。
 
 ## 7. 測試結果
+
+### M5 第 2 輪複驗修正（PR #15，REV-044-R2、REV-045-R2、D-65，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 361/361（新增 `review-pr15-r2.test.js` 19 項；6 項改以 `bindDecision` 綁定決定、1 項姓名改為原始文字） |
+| Rules | `npm run test:rules` | 已通過 370/370（Rules 未修改） |
+| 資料層 | `npm run test:data` | 已通過 73/73（新增 `review-pr15-r2.test.js` 5 項、`measure-30-r2.test.js` 6 項） |
+| E2E | `npm run test:e2e` | 已通過 166/166（CI run 46840995839；新增 `review-pr15-r2.spec.js` 11 項。本機完整執行 165/165 在加入「null」測試之前，該測試另外執行通過） |
+| E2E 重複 | review-pr15-r1／r1b／r2、m5、m4、review-pr12-r2／r3、isolation，`--repeat-each 5` | 已通過 375/375 |
+| 反例（修正前） | 最終版測試檔在 `8270677`（＝`616df21`＋測試） | 單元 17 失敗／2 通過、資料層 3 失敗／2 通過、E2E 6 失敗／4 通過 |
+| MEASURE-30-R2 | `measure-30-r2.test.js` | 寫入 100 不變；用戶端讀取：有學號 209、沒有學號空班 312（R1 208）、已有 30 人 910（R1 566）、混合 919、停用 10 人 910、來源中同名 312；只算匯入每日約 4,380／3,360／1,410 人 |
+| 截圖 | `docs/screenshots/m5-r2/`、`m5-r1/`（重新產生） | 決定失效四種尺寸；預覽的「null」字樣修正 |
+| lint、建置、安全檢查 | 同上 | 已通過 |
+
+### M5 第 1 輪審查修正（PR #15，REV-044～REV-050，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 342/342（新增 `review-pr15-r1.test.js` 26 項；預期變更見 `docs/reviews/PR15-review-1.md`） |
+| Rules | `npm run test:rules` | 已通過 370/370（Rules 未修改） |
+| 資料層 | `npm run test:data` | 已通過 62/62（新增 `measure-30-r1.test.js` 3 項；M2 的 freeze 讀取改用 `readRosterForBatch`） |
+| E2E | `npm run test:e2e` | 已通過 155/155（新增 `review-pr15-r1.spec.js` 10 項、`review-pr15-r1b.spec.js` 14 項；`m5.spec.js` 4 項依 REV-045～048 更新預期） |
+| E2E 重複 | review-pr15-r1／r1b、m5、m4、review-pr12-r2／r3，`--repeat-each 5` | 已通過 310/310（M4 P4 沒有退步） |
+| 反例（修正前） | 最終版測試檔在 `d9b4a54`（＝`43ceff9`＋測試支援） | 單元 22 失敗／4 通過、E2E 15 失敗／9 通過（通過的都是回歸覆蓋） |
+| MEASURE-30-R1 | `measure-30-r1.test.js` | 寫入 100 份不變；用戶端讀取：有學號 209→209、沒有學號 200→208、班上已有 30 人且沒有學號 558→566（每批多一次同名查詢）；Rules 上限 132；只算匯入每日約 4,380／4,410／2,130 人 |
+| 四種尺寸截圖 | `docs/screenshots/m5-r1/` | 24 張（數字學號警告、學號屬於多位學生、依序停止、結束確認、已結束、名冊已變更）；無水平溢出 |
+| lint、建置、安全檢查 | `lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
+| 真正的 Excel 檔 | — | **只經人工檢視**（樣本為程式產生的 OOXML） |
+
+### M5（`claude/m5-roster`，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
+
+| 項目 | 命令 | 結果 |
+|---|---|---|
+| 單元測試 | `npm run test:unit` | 已通過 316/316（新增 `roster-m5.test.js` 16 項、`session-m5.test.js` 4 項；`data-flow.test.js` 兩項依 D-44 更新暫定規則） |
+| Rules | `npm run test:rules` | 已通過 370/370（新增 `student-number.test.js` 7 項、limits 4 人 20 字學號 1 項；upsert 探測加入學號） |
+| 資料層 | `npm run test:data` | 已通過 59/59（新增 `roster-m5.test.js` 6 項） |
+| E2E | `npm run test:e2e` | 已通過 131/131（新增 `m5.spec.js` 15 項）；`m5.spec.js` 另重複 4 次 52/52（加入 §10 兩項之前） |
+| SPEC §5 第 5、8、9 項 | `m5.spec.js` | 已通過（貼上、CSV UTF-8／Big5、Excel；重新匯入不重複；版本衝突不覆蓋；連按兩次只新增一次） |
+| REV-010 Gate | `m5.spec.js`、`roster-m5.test.js`（資料層） | 已通過：第 2 批回應遺失 → 只查詢第 2 批；第 2 批座號被占用＝衝突、其他批完成；版本衝突；無權限；名冊與來源一致、沒有重複 |
+| REV-020 Gate | `m5.spec.js` | 已通過：每個入口的座號已被占用、檢查後名冊被改、重複匯入 |
+| 前置文件 §12 | `roster-m5.test.js`（單元）、`m5.spec.js` | 已通過：多批同一目標、順序反轉、部分讀取與其他班不算 |
+| **30 人匯入讀寫實測**（§13） | `test/data/roster-m5.test.js`（`MEASURE-30`） | 空班 30 人、8 批：**寫入 100 份**（學生 30、在籍 30、收據 8、事件 8、稽核 8、修訂 8、名冊版本 8）；**用戶端讀取 209 次**（預覽 3、每批送出前檢查 129、交易內 16、完成後重新讀取 61）；Rules 文件存取上限 132 次（每批 9＋每人 2）。每人約讀 11.4 次（含 Rules 上限）、寫 3.3 份；以 Spark 每日讀 5 萬、寫 2 萬計，單純匯入約 4,400 人／日會先用完讀取額度（不含平常瀏覽，僅供估算） |
+| 套件 | — | `read-excel-file` 9.3.17（MIT；相依 fflate、saxen、unzipper-esm、worker-f 皆 MIT）；打包成獨立的 chunk 66,616 bytes（gzip 18,673 bytes），只有匯入 Excel 時載入；`npm audit --omit=dev` 沒有新增問題 |
+| 四種尺寸截圖、無水平溢出 | `docs/screenshots/m5/` | 20 張（R1 名冊、R2 來源、欄位對應、預覽與逐筆選擇、逐批結果） |
+| 鍵盤操作 | 截圖腳本以 Tab 走過名冊頁 | 已通過（帳號列 → 導覽 → 匯入、回到班級 → 每列的新座號、調整座號、停用；焦點外框可見） |
+| lint、建置、安全檢查 | `lint`、`build`、`check:bundle`、`build:e2e`、`check:bundle:e2e`、`check:safety` | 已通過 |
+| 真正的 Excel 檔（Microsoft Excel 存出的 .xlsx） | — | **只經人工檢視**：測試用 .xlsx 由 `test/support/xlsx.js` 產生（最小結構）；Big5 CSV 以位元組測試 |
 
 ### M4 第 4 輪複驗（PR #12，Reviewed Head `39d2685`，2026-12-02）
 
@@ -495,3 +545,8 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-02 | Claude Code → 負責人 | 合併前 Gate：遠端 Head 已是 `b7f58ef`（`39d2685`＋只改文件的收尾 commit），依指令停止並回報；負責人確認後重新授權 `b7f58ef` |
 | 2026-12-02 | Claude Code | 以 merge commit 合併 PR #12＝`7c6012f`（`sha` 鎖定 `b7f58ef`，未繞過 ruleset）；`main` push CI run 46795663006 三個 job 通過；正式建置不含注入、國定假日 `verified: false`；文件收尾（`claude/m4-closeout`）與 M5 開工前置 |
 | 2026-12-02 | 負責人 → Claude | M5 前置 §16 G-1～G-8 全部依 Claude 意見：D-57～D-64（L3、read-excel-file、UTF-8＋Big5、2 MB／200 人、學號以文字讀取、停用恢復列入 W1-B Gate） |
+| 2026-12-02 | Claude Code | M5 實作（`claude/m5-roster`）：學號（Rules、命令、測試）、來源解析、D-44 比對、每批伺服器檢查、名冊頁與匯入、E2E、30 人讀寫實測、截圖；ARCHITECTURE §6.5；建立 PR，等待 L3 獨立審查 |
+| 2026-12-02 | ChatGPT → 負責人 → Claude | PR #15 第 1 輪 L3 審查 REQUEST CHANGES（REV-044～REV-050）；負責人決策 REV-046／048／050 皆方案 A（REV-050 競態 OWNER ACCEPTED） |
+| 2026-12-02 | Claude | PR #15 第 1 輪修正：先提交反例（`d9b4a54`），分四組修正；`docs/reviews/PR15-review-1.md` 逐項回覆；待第 2 輪複驗 |
+| 2026-12-02 | ChatGPT → 負責人 → Claude | PR #15 第 2 輪複驗 REQUEST CHANGES（REV-044-R2、REV-045-R2）；REV-046／047／048 CLOSED、REV-050 ACCEPTED；負責人決定姓名比對方案 B（D-65） |
+| 2026-12-02 | Claude | PR #15 第 2 輪修正：反例 `8270677`；REV-044-R2、D-65、REV-045-R2；預覽的「null」字樣；`docs/reviews/PR15-review-2.md`；待第 3 輪複驗 |

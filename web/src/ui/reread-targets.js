@@ -34,6 +34,12 @@ export function targetsOf(cmd) {
     case 'class.update':
     case 'class.archive':
       return [{ id: `class:${cmd.classId}`, keys: [`class:${w}/${cmd.classId}`], href: `#/classes/${enc(w)}/${enc(cmd.classId)}` }];
+    case 'roster.add':
+    case 'roster.deactivate':
+    case 'roster.changeSeat':
+      // 名冊（M5，前置文件 §12）：目標是那一班的**完整名冊**讀取（版本、全部在籍、學生）。
+      // 一個匯入序列的所有批次都在同一班＝一個目標；只讀到單一學生、單一在籍或其他班都不算
+      return [{ id: `roster:${cmd.classId}`, keys: [`roster:${w}:${cmd.classId}`], href: `#/classes/${enc(w)}/${enc(cmd.classId)}/roster` }];
     case 'allowlist.add':
     case 'allowlist.revoke':
       return [{ id: 'allowlist', keys: ['allowlist'], href: '#/admin/users' }];

@@ -6,6 +6,7 @@ import { collection, disableNetwork, doc, enableNetwork, onSnapshot, query, wher
 import * as C from '../../web/src/data/commands.js';
 import { SubmitStatus } from '../../web/src/data/errors.js';
 import { readRoster } from '../../web/src/data/reads.js';
+import { readRosterForBatch } from '../../web/src/data/workspace.js';
 import { planRosterImport, rosterBatchFreezer, rosterSteps } from '../../web/src/data/roster.js';
 import { StepStatus, createSequence } from '../../web/src/data/sequence.js';
 import { queryReceipt, submitCommand } from '../../web/src/data/submit.js';
@@ -162,7 +163,7 @@ describe('REV-017 名冊匯入：第 N 批凍結前讀取被拒', () => {
     const plan = planRosterImport({ rows: Array.from({ length: 8 }, (_, i) => ({ seatNo: 40 + i, displayName: `虛構 ${i}` })), existing: [] });
     let queries = 0;
     const seq = createSequence(rosterSteps(plan), {
-      freeze: rosterBatchFreezer({ actor: USERS.sc01, ...SC01, source: 'paste', readRoster: () => readRoster(dbAs(env, USERS.sc01), SC01.workspaceId, SC01.classId) }),
+      freeze: rosterBatchFreezer({ actor: USERS.sc01, ...SC01, source: 'paste', readRoster: (step) => readRosterForBatch(dbAs(env, USERS.sc01), SC01.workspaceId, SC01.classId, step.meta.items.map((x) => x.studentNumber), step.meta.items.filter((x) => Array.isArray(x.identity)).map((x) => x.displayName)) /* PR #15 REV-045：正式的每批讀取 */ }),
       submit: (c, o) => submitCommand(db, c, { ...o, hooks: c.operationId === plan.batches[0].operationId ? { afterCommit: () => revoke(USERS.sc01) } : {} }),
       query: (c) => { queries += 1; return queryReceipt(db, c); },
       stopOnFailure: true,

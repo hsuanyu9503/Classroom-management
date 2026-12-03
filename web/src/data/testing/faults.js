@@ -46,11 +46,13 @@ export function queryUnavailable({ times = 1 } = {}) {
 }
 
 /** 讀取失敗（頁面讀取與帳號確認；例如 resource-exhausted＝E3） */
-export function readFault(code, { times = 1, only } = {}) {
+export function readFault(code, { times = 1, only, skip = 0 } = {}) {
   let left = times;
+  let skipLeft = skip; // 先放過前幾次符合的讀取（例如第 3 批送出前的讀取）
   return {
     beforeRead(kind) {
       if (only && kind !== only) return;
+      if (skipLeft > 0) { skipLeft -= 1; return; }
       if (left > 0) {
         left -= 1;
         throw fault(code, `模擬讀取失敗（${code}）`);
@@ -74,15 +76,18 @@ export function holdQuery() {
   };
 }
 
-/** 送出前暫停，直到 release()（測試「送出中登出」） */
-export function holdSubmit() {
+/** 送出前暫停，直到 release()（測試「送出中登出」）；skip：先放過前幾次送出（例如第 2 批才暫停） */
+export function holdSubmit({ skip = 0 } = {}) {
   let release;
   const gate = new Promise((r) => { release = r; });
   let used = false;
+  let skipLeft = skip;
   return {
     release: () => release(),
+    reached: () => used,
     beforeSend() {
       if (used) return undefined;
+      if (skipLeft > 0) { skipLeft -= 1; return undefined; }
       used = true;
       return gate;
     },
