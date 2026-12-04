@@ -19,6 +19,35 @@
 
 結果分類沿用 SPEC：**已通過／未執行／只經人工檢視**；另標「部分覆蓋」。
 
+## 0.1 狀態總表（PR #17 第 1 輪 REV-052：分開「既有測試的結果」與「需求的覆蓋程度」）
+
+「既有結果」只代表**現有測試**的執行結果；「需求覆蓋」代表那些測試涵蓋了需求的多少；局部測試通過**不等於**整項需求驗收通過。M6 整合驗收與 Q-09 正式環境驗收都從 NOT RUN 開始。
+
+| ID | 既有測試已執行 | 既有結果 | 需求覆蓋 | M6 整合驗收 | Q-09 | 主要證據層級 |
+|---|---|---|---|---|---|---|
+| F-01 | 是 | PASS | PARTIAL（正式 OAuth 彈窗未測） | NOT RUN | NOT RUN | E2E-EMU、MOCK |
+| F-02 | 是 | PASS | PARTIAL（A4 離線只有 MOCK） | NOT RUN | NOT RUN | E2E-EMU、RULES-EMU、ADMIN-CHECK |
+| F-03 | 是 | PASS | PARTIAL（停用帳號的畫面流程只有 RULES／DATA） | NOT RUN | NOT RUN | E2E-EMU、RULES-EMU |
+| F-04 | 是 | PASS | FULL（W1-A 範圍） | NOT RUN | NOT RUN | E2E-EMU、RULES-EMU |
+| F-05 | 是 | PASS | PARTIAL（Microsoft Excel 實機樣本未測，D-72） | NOT RUN | NOT RUN | E2E-EMU、DATA-EMU、UNIT、ADMIN-CHECK |
+| F-06 | 是 | PASS | PARTIAL（E2E 只核對畫面；國定假日批次匯入停用） | NOT RUN | NOT RUN | E2E-EMU、DATA-EMU、RULES-EMU |
+| F-07 | 是 | PASS | PARTIAL（R1、R2、S1、S2 的作用域斷言不足） | NOT RUN | — | E2E-EMU |
+| F-08 | 是 | PASS | PARTIAL（E2E 以 Admin SDK 模擬；真正並行只在 DATA-EMU） | NOT RUN | NOT RUN | DATA-EMU、E2E-EMU、ADMIN-CHECK |
+| F-09 | 是 | PASS | PARTIAL（E2E 只有手動新增） | NOT RUN | — | DATA-EMU、RULES-EMU、E2E-EMU |
+| F-10 | 是 | PASS | PARTIAL（E2E 只有建立空間、課表、名冊） | NOT RUN | NOT RUN | E2E-EMU、MOCK、DATA-EMU、ADMIN-CHECK |
+| F-11 | 是 | PASS | FULL（W1-A 範圍） | NOT RUN | NOT RUN | E2E-EMU、DATA-EMU |
+| F-12 | 是 | PASS | PARTIAL（只測班級網址） | NOT RUN | — | E2E-EMU、RULES-EMU |
+| F-13 | 是 | PASS | PARTIAL（只在看過班級頁後檢查；snapshot 不是整個 heap） | NOT RUN | NOT RUN | E2E-EMU |
+| F-14 | 是 | PASS | FULL（Rules 單元） | 回歸 | NOT RUN | RULES-EMU |
+| F-15 | 是 | PASS | PARTIAL（真實網路與真機未測；額度只有注入） | NOT RUN | NOT RUN | E2E-EMU、MOCK |
+| UI-01 | 部分 | M3 PASS；M4／M5 只經人工檢視 | PARTIAL | NOT RUN | — | E2E-EMU、MANUAL |
+| UI-02 | 部分 | 已測部分 PASS | PARTIAL | NOT RUN | — | E2E-EMU |
+| UI-03 | 否（間接） | 只經人工檢視 | PARTIAL | NOT RUN | — | MANUAL |
+| UI-04 | 部分 | 部分 PASS（reduced-motion、44×44 沒有測試） | PARTIAL | NOT RUN | — | E2E-EMU、MANUAL |
+| iPad 實機（D-73） | 否 | NOT RUN（BLOCKED：沒有合法環境，見裝置計畫 §2） | NONE | NOT RUN | NOT RUN | DEVICE（無） |
+
+FULL 只表示「既有測試涵蓋了 W1-A 範圍內的需求」，不代表 M6 整合驗收已完成。
+
 ## 1. 功能（SPEC §5 第 1～15 項）
 
 ### F-01｜未登入回 A1；登入取消或失敗有說明且可重試
@@ -74,9 +103,9 @@
 ### F-08｜兩個分頁同時修改：一個成功，另一個衝突、不覆蓋
 - 來源：SPEC §5-8、§3-3、§4.3。入口：R1 等所有修改入口。
 - 測試：Data `submit.test.js`「SPEC §5 第 8 項：兩個分頁同時修改」；`m5.spec.js`「兩個分頁同時修改：一個成功，另一個衝突、不覆蓋」；`review-pr12-r1*`、`review-pr15-r1.spec.js` 的版本衝突。
-- 核心斷言：資料層以**兩個教師身分的 client 同時**送出改名：一個完成、一個衝突，班級版本 2、名稱是完成那一方的；E2E 中「另一個裝置」是 **Admin SDK 直接寫入**（測試註解說明第二個分頁需要重新登入，改用模擬），之後停用＝衝突、沒有停用。
-- 既有結果：**部分覆蓋**：真正的雙教師並行只有 DATA-EMU；E2E 沒有兩個教師工作階段同時操作同一筆資料。Emulator 交易以鎖處理，正式環境是樂觀並行（HANDOFF §6）。
-- M6：未執行。Q-09：未執行。RC 必要：是。待補：M6-03 以兩個 browser context（同一帳號、勾選常用裝置）同時修改同一學生／同一格課表。
+- 核心斷言：資料層以**同一教師帳號的兩個獨立 client**（兩個 `dbAs(env, sc01)`）同時送出改名：一個完成、一個衝突，班級版本 2、名稱是完成那一方的；E2E 中「另一個裝置」是 **Admin SDK 直接寫入**（測試註解說明第二個分頁需要重新登入，改用模擬），之後停用＝衝突、沒有停用。
+- 既有結果：**部分覆蓋**：同一教師帳號兩個獨立 client 的真正並行只有 DATA-EMU；E2E 沒有兩個工作階段同時操作同一筆資料。Emulator 交易以鎖處理，正式環境是樂觀並行（HANDOFF §6）。
+- M6：未執行。Q-09：未執行。RC 必要：是。待補：M6-03 IT-14（同一教師帳號的兩個獨立 client；以 `holdSubmit` 確保兩個命令的 `expectedVersion` 相同；另有依序完成的對照測試）。
 
 ### F-09｜連按兩次送出只修改一次
 - 來源：SPEC §5-9、§4.3-1／2。入口：所有送出。

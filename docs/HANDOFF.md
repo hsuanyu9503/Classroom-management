@@ -16,7 +16,7 @@
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - **M4 班級、課表與日曆**（PR #12，L3）：**已合併**，merge commit `7c6012f`（2026-12-02；Final Reviewed Head `39d2685`，ChatGPT 四輪 L3 獨立審查 → APPROVED（現行啟用功能）；合併的 Head `b7f58ef`＝`39d2685`＋只改文件的收尾 commit，負責人確認後重新授權；`main` push CI run 46795663006 三個 job 通過）。紀錄：`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`、`PR12-final.md`。負責人決策 D-53～D-56（§3.1）。**延後**：REV-039 與 REV-036-R4-C3 併入 DATA-HOL-115（DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE，未修正、未關閉）；國定假日批次匯入維持停用，老師逐日加入例外日。
 - **M5 名冊與匯入**（PR #15，L3，D-57）：**已合併**，merge commit `01aaa44`（2026-12-03 由負責人合併；Final Reviewed Head `fe7652b`，ChatGPT 三輪 L3 獨立審查：`43ceff9` REQUEST CHANGES → `616df21` REQUEST CHANGES → `fe7652b` APPROVED；負責人 2026-12-03 條件式授權；合併內容與審查時的 CI merge `e94d320` tree 相同；`main` push CI run 47043970353 三個 job 通過）。紀錄：`docs/reviews/PR15-review-1.md`、`PR15-review-2.md`、`PR15-final.md`。REV-044～REV-049（含 R2）CLOSED；REV-050、D-65、MEASURE-30 系列 ACCEPTED；**D-62 跨班同時寫入學號＝RESIDUAL RISK — OWNER ACCEPTED**；D-65 Unicode 組合字元的轉換順序＝NON-BLOCKING FOLLOW-UP。負責人決策 D-57～D-65（§3.1）；套件 `read-excel-file` 9.3.17（MIT）。
-- **W1-A 進度**：M0～M5 已合併（6/7）；PR #16（M5 收尾、M6 前置計畫）已合併 `8d3a11b`。**M6-01（規格覆蓋與基線盤點，L1）進行中**：`docs/plans/M6-01-baseline.md`；負責人 2026-12-04 定案 G-1～G-10（D-66～D-75）；**M6-02～M6-06 尚未授權**。W1-A 完成後建議先做**正式環境演練**（Q-09：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B（開工 Gate：D-64）。Q-18、Q-21、Q-06 邊做邊討論。
+- **W1-A 進度**：M0～M5 已合併（6/7）；PR #16（M5 收尾、M6 前置計畫）已合併 `8d3a11b`。**M6-01（規格覆蓋與基線盤點，L1）**：PR #17，第 1 輪 L1 審查 REQUEST CHANGES（REV-051～REV-054，已修正，待第 2 輪複驗）；負責人 2026-12-04 定案 G-1～G-10（D-66～D-75），D-70、D-71 採方案 A；**G-6 PARTIAL**（未驗證項目待負責人手動確認）；**M6-02～M6-06 尚未授權**。W1-A 完成後建議先做**正式環境演練**（Q-09：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B（開工 Gate：D-64）。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -104,8 +104,8 @@
 | D-67 | **M6 風險分級**（G-2）：整體 L3 規劃；M6-01 L1、M6-02 L2（與 M6-03 合併送審 L3）、M6-03 L3、M6-04 L2（限量測）、M6-05 L2、M6-06 L1～L2；權限、隔離、Rules、受控寫入、交易、一致性、SDK 安全的修正一律 L3 | M6-01-baseline §2 |
 | D-68 | **效能門檻先量測再提出**（G-3）：目前沒有載入時間、延遲、讀取預算、體積、記憶體上限，不得自行設為發布 Gate | M6-01-baseline §5 |
 | D-69 | **主程式體積**（G-4）：Vite 500 KB 提示不直接視為失敗；不授權程式碼拆分、SDK 拆分、讀取架構變更或提高警告門檻 | M6-01-baseline §2 |
-| D-70 | **相依漏洞**（G-5）：M6-01 初步分析、M6-06 最終驗收；RC 前須處置或負責人正式決定；不得 `npm audit fix --force`、不得擅自變更 Firebase SDK | `docs/reviews/W1-A-dependency-security-baseline.md` |
-| D-71 | **儲存庫治理**（G-6）：負責人 2026-12-04 決定**暫時維持公開**（D-31「私人」暫緩），停用 GitHub Pages，main ruleset 加上三個 CI 必要檢查；只放虛構資料的限制不變 | M6-01-baseline §3 |
+| D-70 | **相依漏洞**（G-5）：M6-01 初步分析、M6-06 最終驗收；RC 前須處置或負責人正式決定；不得 `npm audit fix --force`、不得擅自變更 Firebase SDK。**方案 A（A＋D 分階段，2026-12-04 確認）**：維持現有 SDK、追蹤上游、不立即 overrides、RC 前重新決定；不是剩餘風險接受（OPEN — MONITORING） | `docs/reviews/W1-A-dependency-security-baseline.md` |
+| D-71 | **儲存庫治理**（G-6）：**方案 A，2026-12-04 正式確認**：暫時維持公開（不是永久授權；D-31「私人」暫緩、不刪除），維持 Pages 停用、main ruleset 與三項必要 CI，禁止真實資料、正式憑證與敏感內容；正式部署或使用真實資料前重新核對。Environments、連接器、歷史內容等未驗證項目見 M6-01-baseline §3.2（G-6 PARTIAL） | M6-01-baseline §3 |
 | D-72 | **Excel 實機樣本**（G-7）：由負責人以 Microsoft Excel 存出虛構樣本；其他軟體只作補充；未提供前不得標 PASS | `docs/plans/M6-device-compatibility-plan.md` |
 | D-73 | **iPad 實機是 W1-A RC 必要條件**（G-8）；Playwright 模擬不能取代；環境未具備時 NOT RUN／BLOCKED，不得自行部署正式 Firebase | 同上 |
 | D-74 | **名冊成本只做評估**（G-9）：不授權反正規化、全域索引、跨批次持久快取、新資料模型、強一致鎖或弱化 D-44／D-65 | M6-01-baseline §5 |
@@ -578,3 +578,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-04 | Claude | M5 合併後核對（main CI 47043970353 通過、內容與審查版本相同）；`PR15-final.md`、HANDOFF 收尾；M6 前置計畫（只改文件，PR） |
 | 2026-12-04 | 負責人 → Claude | PR #16 L1 審查 APPROVED、條件式授權合併；G-1～G-10 採審查建議（D-66～D-75）；M6-01 條件式開工；G-6 決定暫時維持公開、停用 Pages、加上 CI 必要檢查 |
 | 2026-12-04 | Claude | PR #16 合併（`8d3a11b`，main CI 47241655771 通過）；G-6 唯讀核對；M6-01 文件（需求追蹤矩陣、相依安全基線、整合測試規格、裝置相容性準備、歷史規格修正） |
+| 2026-12-04 | ChatGPT → 負責人 → Claude | PR #17 第 1 輪 L1 審查 REQUEST CHANGES（REV-051～REV-054）；負責人確認 D-71 方案 A、D-70 方案 A（A＋D 分階段）、iPad 只做安全可行性評估 |
+| 2026-12-04 | Claude | PR #17 第 1 輪修正（只改文件）：G-6 改記 PARTIAL 與負責人手動清單；IT 規格與矩陣狀態分欄；iPad 可行性評估（A1、A2、B）；完整 audit 與 tar 分析；`docs/reviews/PR17-review-1.md` |
