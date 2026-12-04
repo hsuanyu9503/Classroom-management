@@ -1,6 +1,6 @@
 # HANDOFF｜目前狀態、待決事項與開發順序
 
-> 最近更新：2026-12-02　｜　這是最新狀態快照，不是聊天紀錄。每次交付後更新。
+> 最近更新：2026-12-04　｜　這是最新狀態快照，不是聊天紀錄。每次交付後更新。
 
 ## 1. 目前狀態
 
@@ -15,8 +15,8 @@
 - M1（PR #2）已依 D-33 改寫：授權只有 `owner(w)`；加入課表、調課、節次設定的受控寫入。
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - **M4 班級、課表與日曆**（PR #12，L3）：**已合併**，merge commit `7c6012f`（2026-12-02；Final Reviewed Head `39d2685`，ChatGPT 四輪 L3 獨立審查 → APPROVED（現行啟用功能）；合併的 Head `b7f58ef`＝`39d2685`＋只改文件的收尾 commit，負責人確認後重新授權；`main` push CI run 46795663006 三個 job 通過）。紀錄：`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`、`PR12-final.md`。負責人決策 D-53～D-56（§3.1）。**延後**：REV-039 與 REV-036-R4-C3 併入 DATA-HOL-115（DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE，未修正、未關閉）；國定假日批次匯入維持停用，老師逐日加入例外日。
-- **M5 名冊與匯入**（PR #15，`claude/m5-roster`，L3，D-57）：第 1 輪獨立審查（Reviewed Head `43ceff9`）REQUEST CHANGES；第 2 輪複驗（Reviewed Head `616df21`）REQUEST CHANGES：REV-046、047、048 CLOSED，REV-050 ACCEPTED；REV-044-R2、REV-045-R2 與姓名比對方案 B（D-65）已修正，**待第 3 輪複驗**，合併未授權。紀錄：`docs/reviews/PR15-review-1.md`、`PR15-review-2.md`。負責人決策（2026-12-02）：REV-046 方案 A（名冊保守停止）、REV-048 方案 A（Excel 數字學號須明確確認，不補零）、REV-050 方案 A（維持 D-62；跨班同時寫入的學號重複＝**RESIDUAL RISK — OWNER ACCEPTED**，既有的學號重複須偵測並擋下）。決策依 D-57～D-64；新增套件 `read-excel-file` 9.3.17（MIT）。
-- 下一步：M5 審查與合併 → M6。W1-A 完成後建議先做**正式環境演練**（Q-09 提前：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B。Q-18、Q-21、Q-06 邊做邊討論。
+- **M5 名冊與匯入**（PR #15，L3，D-57）：**已合併**，merge commit `01aaa44`（2026-12-03 由負責人合併；Final Reviewed Head `fe7652b`，ChatGPT 三輪 L3 獨立審查：`43ceff9` REQUEST CHANGES → `616df21` REQUEST CHANGES → `fe7652b` APPROVED；負責人 2026-12-03 條件式授權；合併內容與審查時的 CI merge `e94d320` tree 相同；`main` push CI run 47043970353 三個 job 通過）。紀錄：`docs/reviews/PR15-review-1.md`、`PR15-review-2.md`、`PR15-final.md`。REV-044～REV-049（含 R2）CLOSED；REV-050、D-65、MEASURE-30 系列 ACCEPTED；**D-62 跨班同時寫入學號＝RESIDUAL RISK — OWNER ACCEPTED**；D-65 Unicode 組合字元的轉換順序＝NON-BLOCKING FOLLOW-UP。負責人決策 D-57～D-65（§3.1）；套件 `read-excel-file` 9.3.17（MIT）。
+- **W1-A 進度**：M0～M5 已合併。下一步 **M6（W1-A 整合與發布準備）**：前置計畫 `docs/plans/M6-pre-implementation.md`；**M6 實作尚未授權**（§4、前置計畫 §14 開工 Gate）。W1-A 完成後建議先做**正式環境演練**（Q-09：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B（開工 Gate：D-64）。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -138,8 +138,8 @@
 | M2 ✅ PR #4 | 資料存取層：受控寫入樣板、收據查詢、錯誤對應、測試注入點（回應遺失、額度用完）＋單元測試 | L3 | 第 8–11 項的資料層部分；＋**§4.1 Gate：M2 共同、REV-010、REV-012** |
 | M3 ✅ PR #6（`8430cf6`） | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
 | M4 ✅ PR #12（`7c6012f`） | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
-| M5 🔍 `claude/m5-roster` | 名冊與匯入（Excel／CSV／貼上） | L3（D-57） | 第 5 項；＋**§4.1 Gate：REV-010** |
-| M6 | E2E 全部＋四種尺寸截圖＋DESIGN §6 清單 | L2 | 全部；結果分「已通過／未執行／只經人工檢視」 |
+| M5 ✅ PR #15（`01aaa44`） | 名冊與匯入（Excel／CSV／貼上） | L3（D-57） | 第 5 項；＋**§4.1 Gate：REV-010** |
+| M6 📝 前置計畫 | W1-A 整合與發布準備（Integration & Release Readiness）：規格覆蓋、完整教師操作旅程、安全與異常整合驗收、Spark 成本、介面與相容性、Release Candidate 與 Q-09 演練準備（`docs/plans/M6-pre-implementation.md`）。不新增業務模組；**實作尚未授權** | 原列 L2；負責人 2026-12-03 指令建議整體以 L3 規劃（待確認） | 全部；結果分「已通過／未執行／只經人工檢視」 |
 
 W1-B（作業）在 W1-A 完成後接續（**開工 Gate：D-64「恢復在籍」已提供**）：M7 Rules＋資料層、M8 日曆與批改時間、M9 作業清單與登記（含自動轉缺交）、M10 學生紀錄與總覽、M11 E2E。W1-C（點名與請假）接續：M12 Rules＋資料層、M13 請假紀錄（導師班）、M14 今日點名（導師班）、M15 節次點名（科任班）、M16 統計與匯出、M17 E2E。
 
@@ -152,7 +152,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **回應遺失**（SPEC §5 第 10 項）：測試注入「交易成功後回應遺失」→ 顯示「結果尚未確認」→ 查詢結果取得同一份收據 → 只有一次修改。
 - **版本衝突**（SPEC §5 第 8 項）：`expectedVersion` 不符 → `VERSION_CONFLICT`，不覆蓋；重新讀取後由使用者建立**新**操作。
 
-**REV-010｜M2、M5：名冊分批匯入**　狀態：M2 資料層部分已實作與測試（`roster.js`、`sequence.js`、`test/data/sequence.test.js`）；**M5 畫面與 E2E 已實作**（`ui/roster-pages.js`、`test/e2e/m5.spec.js`：第 N 批回應遺失、座號被占用、版本衝突、無權限；`test/data/roster-m5.test.js`）；待審查
+**REV-010｜M2、M5：名冊分批匯入**　狀態：**PASS**（PR #15 三輪 L3 審查，合併 `01aaa44`）。M2 資料層（`roster.js`、`sequence.js`、`test/data/sequence.test.js`）＋M5 畫面與 E2E（`ui/roster-pages.js`、`test/e2e/m5.spec.js`、`review-pr15-r1*.spec.js`、`review-pr15-r2.spec.js`）；保守停止與結束這次匯入（REV-046 方案 A）；延後凍結的讀取綁定序列所屬的工作階段（REV-044、REV-044-R2）。M6 跨模組回歸須保留
 - **分批**：每批最多 4 人（D-40），依序送出，同一班同時只有一批在處理。
 - **逐批版本**：每批以最新的 `meta/roster` 版本作為 `expectedVersion`。衝突時重新讀取名冊、重新檢查，才能為剩下的人建立新的批次操作；不得自動覆蓋。
 - **座號檢查**：每批送出前，與「最新名冊＋本次已完成的批次」比對座號與學生是否重複（Rules 只檢查同一批之內）。
@@ -195,7 +195,7 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **不得**直接套用「依月份（或其他群組）去重後任一鍵讀到即算」的判斷（REV-036-R4-C3 的缺陷）來確認多筆名冊目標；須以實際修改的資料目標與必要的讀取範圍判定是否已重新讀取。
 - 開工前置：`docs/plans/M5-pre-implementation.md`。
 
-**REV-020｜M5：既有座號檢查與重複匯入辨識**（PR #4 審查第 1 輪）　狀態：**M5 已實作**：匯入、貼上、手動新增都走每批送出前的伺服器檢查（座號與學號擁有者）；調整座號送出前以伺服器讀取檢查並以讀到的版本送出；D-44 取代暫定的「同座號＋同姓名」；E2E 涵蓋座號已被占用、檢查後名冊被改、重複匯入（`test/e2e/m5.spec.js`）；待審查
+**REV-020｜M5：既有座號檢查與重複匯入辨識**（PR #4 審查第 1 輪）　狀態：**PASS**（PR #15，合併 `01aaa44`）：匯入、貼上、手動新增、調整座號都在送出前以伺服器讀取檢查座號；學號擁有者（多位＝NUMBER_AMBIGUOUS，REV-050）；沒有學號的列以最新名冊重新辨識候選人（REV-045），老師的決定綁定候選人（REV-045-R2）；姓名比對 D-65。M6 跨模組回歸須保留
 - 所有名冊新增與座號調整的入口（匯入、貼上、手動新增、調整座號）都必須在送出前，以**伺服器讀取**的最新名冊檢查既有座號，並以 `meta/roster` 版本保證「檢查之後名冊被改就衝突」。
 - **重複匯入的辨識策略必須明確定義，並經負責人確認**；不得直接依姓名推定學生身分。目前 `planRosterImport` 以「同座號＋同姓名」列為 `ALREADY_IN_ROSTER`，是**暫定**做法，M5 須改為 **D-44**：有學號比學號；沒有學號時座號或姓名相同者逐筆由老師確認。
 - **驗收**：每個入口都有「座號已被占用」「檢查後名冊被改」「重複匯入」的 E2E。
@@ -256,6 +256,10 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **Firebase SDK 的 IndexedDB `firebase-heartbeat-database`**（M3 實測）：`@firebase/app` 自行建立，只存 SDK agent 與使用統計日期，沒有帳號或資料。**D-51 負責人接受**（例外只限 heartbeat）；須寫入資料處理說明（Q-14）。
 - **GitHub Pages 已啟用**（M3 合併後觀察）：儲存庫設定中的 GitHub Pages 會把 `main` 的文件以 Jekyll 建置並發佈（`pages build and deployment`）。合併 `8430cf6` 時因 `docs/reviews/PR6-review-*.md` 含不合法的 UTF-8 而失敗，已於 M3 收尾修正。這是儲存庫設定，與 W1「不部署」的範圍（Q-09）是否一致，請負責人確認；Claude 不修改 Settings。
 - **Emulator 評估 allowlist 的 update 規則時內部錯誤**（M3 發現）：不帶前提的 `setDoc`（upsert）寫 `allowlist/{e}` 時，Emulator 同時評估 update 規則，在三元運算子處丟出 `IllegalStateException: ternary operator predicate is always boolean`，SDK 把錯誤當成可重試而一直重送，沒有回 `permission-denied`。網頁端不會發出這種寫入；正式環境的行為未知。**已由 PR #8 處理**：allowlist update 規則改寫三元運算子（行為不變）並新增 upsert Rules 測試；原因與範圍見上一條「Emulator 三元運算子缺陷」。
+- **D-62 學號重複的跨班競態**（PR #15 REV-050）：RESIDUAL RISK — OWNER ACCEPTED；既有的重複由預覽、手動新增與每批送出前擋下（NUMBER_AMBIGUOUS），不是 FIXED。
+- **D-65 Unicode 組合字元的轉換順序**（PR #15 第 3 輪，NON-BLOCKING FOLLOW-UP）：`normalizeNameForMatch` 先 NFC、再全形 ASCII→半形，「全形拉丁字母＋組合重音」可能與預先組合的字不相等；已核准版本不修改。日後修改須驗證冪等、原始姓名保存與 D-44、D-65 行為。
+- **名冊的讀取成本**（MEASURE-30-R2）：沒有學號的匯入每批讀本班學生（30 人空班 312、已有 30 人 910 次讀取）；M6 整合效能評估時再看，未經負責人定案不做反正規化、全域索引或跨批次快取。
+- **儲存庫目前是公開（public）**（2026-12-04 核對，`gh api` 回報 `visibility: public`）：與 D-31「改為私人」不一致；GitHub Pages 每次 `main` push 都會發佈。這是負責人的 Settings，Claude 不修改；請負責人確認（內容只有虛構資料，check:safety 通過）。
 - **Rules 無法檢查的部分**：同一班座號與**既有**名冊不重複（同一批內已檢查），由 M5 網頁端檢查；只影響主人自己的資料。
 - **名冊每批 4 人**（D-40）：30 人的班要分 8 次受控寫入；M5 須逐批處理「結果尚未確認」。
 - **Emulator 的存取計數可能與正式環境不同**：`exists`＋`get` 分開計算、批次中每份文件 10 次上限等，都是 Emulator 實測；正式環境須另外驗證（Q-09）。
@@ -269,6 +273,15 @@ M1 只建立 Rules；以下是後續步驟**必須**通過的驗收條件。沒�
 - **Rules 是唯一防線**：沒有伺服器程式可以補救，Rules 測試的完整度直接決定安全性。
 
 ## 7. 測試結果
+
+### M5 合併（PR #15，2026-12-03）
+
+| 項目 | 結果 |
+|---|---|
+| Final Reviewed Head | `fe7652bc60e22d64a19e2c327697f382344cb4d6`（Base `4aba290`，審查時 CI merge `e94d320`，CI run 46841625422：Unit 361、Rules 370、Data 73、E2E 166，三個 job 通過） |
+| 合併 | `01aaa449111336538a538279a6cf9b62a1039ca5`（負責人 2026-12-03 05:37 UTC；parents＝`4aba290`、`fe7652b`；tree＝`e94d320` 的 tree `f911382`） |
+| `main` push CI | run 47043970353 三個 job 通過：Unit 361/361、Rules 370/370、Data 73/73、E2E 166/166、安全檢查、正式建置不含注入點、測試建置含注入模組 |
+| 合併後核對（Claude，2026-12-04） | 國定假日清單 115 學年度 `verified:false`、`checkedAt:null`、`sources:[]`；沒有恢復在籍（D-64）的程式；`firestore.rules` 的變更只有審查過的 studentNumber |
 
 ### M5 第 2 輪複驗修正（PR #15，REV-044-R2、REV-045-R2、D-65，2026-12-02，本機 Node 22＋Auth／Firestore Emulator；Playwright 1.63.0 Chromium）
 
@@ -550,3 +563,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-02 | Claude | PR #15 第 1 輪修正：先提交反例（`d9b4a54`），分四組修正；`docs/reviews/PR15-review-1.md` 逐項回覆；待第 2 輪複驗 |
 | 2026-12-02 | ChatGPT → 負責人 → Claude | PR #15 第 2 輪複驗 REQUEST CHANGES（REV-044-R2、REV-045-R2）；REV-046／047／048 CLOSED、REV-050 ACCEPTED；負責人決定姓名比對方案 B（D-65） |
 | 2026-12-02 | Claude | PR #15 第 2 輪修正：反例 `8270677`；REV-044-R2、D-65、REV-045-R2；預覽的「null」字樣；`docs/reviews/PR15-review-2.md`；待第 3 輪複驗 |
+| 2026-12-03 | ChatGPT → 負責人 | PR #15 第 3 輪複驗 APPROVED（`fe7652b`）；負責人接受審查結果、D-62 風險與 D-65 改善建議，條件式授權合併並合併（`01aaa44`） |
+| 2026-12-04 | Claude | M5 合併後核對（main CI 47043970353 通過、內容與審查版本相同）；`PR15-final.md`、HANDOFF 收尾；M6 前置計畫（只改文件，PR） |
