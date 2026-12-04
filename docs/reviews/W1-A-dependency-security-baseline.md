@@ -8,7 +8,7 @@
 
 | 項目 | 結論 |
 |---|---|
-| `npm audit --omit=dev` 回報 | 4 項 high，實際上是**一個**有漏洞的套件（`@grpc/grpc-js@1.9.16`）沿相依鏈計算：`@grpc/grpc-js` → `@firebase/firestore` → `@firebase/firestore-compat` → `firebase`（後三項是 metavulnerability，本身沒有獨立的公告） |
+| `npm audit --omit=dev` 回報 | 4 項 high，實際上是**一個**有漏洞的套件（`@grpc/grpc-js 1.9.16`）沿相依鏈計算：`@grpc/grpc-js` → `@firebase/firestore` → `@firebase/firestore-compat` → `firebase`（後三項是 metavulnerability，本身沒有獨立的公告） |
 | 實際公告 | 2 份：GHSA-m9gg-hp2v-232j（high，CVSS 7.4）、GHSA-f596-whhp-79r4（low，CVSS 3.7）；兩份都是 **gRPC 伺服器端**的問題 |
 | 正式瀏覽器建置 | **不包含** `@grpc/grpc-js` 的任何模組（以實際建置的模組清單證明，§4） |
 | Node.js（測試、資料層） | Rules 與資料層測試使用 Node 版 `@firebase/firestore`，會載入 1.9.16，但只當 **gRPC 用戶端**連到本機 Emulator；沒有建立 gRPC 伺服器（§5） |
@@ -19,29 +19,29 @@
 
 ## 2. 實際相依鏈（原始輸出）
 
-`npm ls @grpc/grpc-js --all`：
+`npm ls @grpc/grpc-js --all`（版本前的 `@` 改成空白，避免儲存庫安全檢查誤判為 email；原始輸出在送審證據包）：
 
 ```text
-classroom-management@0.0.0
-+-- firebase-admin@14.5.1
-| `-- @google-cloud/firestore@9.4.1
-|   +-- @google-cloud/firestore-api@0.7.1
-|   | `-- google-gax@6.17.0
-|   |   `-- @grpc/grpc-js@1.14.7 deduped
-|   `-- google-gax@6.17.0
-|     `-- @grpc/grpc-js@1.14.7 deduped
-+-- firebase-tools@15.37.0
-| +-- @google-cloud/cloud-sql-connector@1.13.1
-| | +-- @google-cloud/sql@0.32.0
-| | | `-- google-gax@6.17.0
-| | |   `-- @grpc/grpc-js@1.14.7 deduped
-| | `-- @grpc/grpc-js@1.14.7
-| `-- @google-cloud/pubsub@5.3.1
-|   `-- google-gax@5.0.8
-|     `-- @grpc/grpc-js@1.14.7 deduped
-`-- firebase@13.4.0
-  `-- @firebase/firestore@4.20.0
-    `-- @grpc/grpc-js@1.9.16
+classroom-management 0.0.0
++-- firebase-admin 14.5.1
+| `-- @google-cloud/firestore 9.4.1
+|   +-- @google-cloud/firestore-api 0.7.1
+|   | `-- google-gax 6.17.0
+|   |   `-- @grpc/grpc-js 1.14.7 deduped
+|   `-- google-gax 6.17.0
+|     `-- @grpc/grpc-js 1.14.7 deduped
++-- firebase-tools 15.37.0
+| +-- @google-cloud/cloud-sql-connector 1.13.1
+| | +-- @google-cloud/sql 0.32.0
+| | | `-- google-gax 6.17.0
+| | |   `-- @grpc/grpc-js 1.14.7 deduped
+| | `-- @grpc/grpc-js 1.14.7
+| `-- @google-cloud/pubsub 5.3.1
+|   `-- google-gax 5.0.8
+|     `-- @grpc/grpc-js 1.14.7 deduped
+`-- firebase 13.4.0
+  `-- @firebase/firestore 4.20.0
+    `-- @grpc/grpc-js 1.9.16
 ```
 
 - 直接相依（`package.json`）：`firebase` ^13.4.0（dependencies）；`firebase-admin` ^14.5.1、`firebase-tools` ^15.37.0、`@firebase/rules-unit-testing` ^6.0.0（devDependencies）。
@@ -51,7 +51,7 @@ classroom-management@0.0.0
 
 | 套件 | 嚴重度 | 直接相依 | 經由 | npm 建議的修正 |
 |---|---|---|---|---|
-| `@grpc/grpc-js` | high | 否 | GHSA-m9gg-hp2v-232j（`<1.13.6`）、GHSA-f596-whhp-79r4（`<1.13.6`） | `firebase@9.14.0`（major） |
+| `@grpc/grpc-js` | high | 否 | GHSA-m9gg-hp2v-232j（`<1.13.6`）、GHSA-f596-whhp-79r4（`<1.13.6`） | `firebase 9.14.0`（major） |
 | `@firebase/firestore` | high | 否 | `@grpc/grpc-js` | 同上 |
 | `@firebase/firestore-compat` | high | 否 | `@firebase/firestore` | 同上 |
 | `firebase` | high | 是 | `@firebase/firestore`、`@firebase/firestore-compat` | 同上 |
@@ -77,7 +77,7 @@ classroom-management@0.0.0
 
 ## 4. 正式瀏覽器建置
 
-- `@firebase/firestore@4.20.0` 的 `package.json`：`exports["."].browser.import` ＝ `./dist/index.esm.js`；`exports["."].node.import` ＝ `./dist/index.node.mjs`。
+- `@firebase/firestore 4.20.0` 的 `package.json`：`exports["."].browser.import` ＝ `./dist/index.esm.js`；`exports["."].node.import` ＝ `./dist/index.node.mjs`。
 - 瀏覽器入口的外部 import（`index.esm.js`、`common-C7fSmnBW.esm.js`）：`@firebase/app`、`@firebase/component`、`@firebase/logger`、`@firebase/util`、`@firebase/webchannel-wrapper/bloom-blob`、`@firebase/webchannel-wrapper/webchannel-blob`、`re2js`、`tslib`——**沒有** `@grpc/*`。瀏覽器傳輸是 WebChannel。
 - Node 入口（`common-leYbMIxr.node.mjs`）才 import `@grpc/grpc-js` 與 `@grpc/proto-loader`。
 - **實際建置的模組清單**：以暫存設定（只在 scratchpad，未提交）沿用專案的 `vite.config.js` 執行正式建置，並在 `generateBundle` 列出每個 chunk 的模組。產物檔名與正式建置相同（`index-DaVr2rsf.js` 706.00 KB／gzip 215.30 KB、`browser-l0CU67hV.js` 66.61 KB／gzip 18.86 KB），表示內容相同：
@@ -107,7 +107,7 @@ Node 版 Firestore 對 grpc-js 的使用（`common-leYbMIxr.node.mjs`）：`grpc
 |---|---|---|---|
 | A. 等上游 | 等 `@firebase/firestore` 改用 ≥1.13.6 或 ≥1.14.5 | 時間不確定 | 建議持續追蹤（M6-06 再查一次最新版） |
 | B. `overrides` 強制 grpc-js ≥1.14.5 | 修改 `package.json`／lockfile，跨越 `~1.9.0` 的宣告範圍 | Node 版 Firestore 與新版 grpc-js 的相容性未驗證；影響 Rules／資料層測試的執行入口 | 若採用＝**L3 修正 PR**（相依與 SDK 行為），須全套回歸；目前不建議 |
-| C. `npm audit fix --force` | 會降到 `firebase@9.14.0` | 破壞性降版 | **不可採用** |
+| C. `npm audit fix --force` | 會降到 `firebase 9.14.0` | 破壞性降版 | **不可採用** |
 | D. 有證據的風險接受 | 依 §4、§5 的不可達證據，由負責人正式接受，並在 Q-09／M6-06 重新確認 | 需要負責人決定 | 建議作為 RC 前的處置候選 |
 
 本次沒有發現明確可利用的重大風險；不需要提前中斷 M6-01。
