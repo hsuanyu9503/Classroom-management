@@ -156,7 +156,10 @@ Node 版 Firestore 對 grpc-js 的使用（`common-leYbMIxr.node.mjs`）：`grpc
   - `node-gyp`：`re2` 的預先編譯二進位下載失敗時，`node-gyp rebuild` 會下載並**解開** Node 標頭檔（nodejs.org，HTTPS）→ 只在 `npm ci`／`npm install` 的後備路徑。
 - 不受信任的外部輸入：本專案沒有任何程式解開使用者提供的 tar 檔；唯一可能的解開來源是官方下載（供應鏈層級的風險）。
 - CI 與開發機：只有安裝階段可能執行；不在測試或建置流程中解開外部 tar 檔。
-- 初步風險分類：**低（開發與 CI 的安裝階段、需要上游來源被入侵）**；不需要立即處置；不影響正式網站。
+- 初步風險分類：**低（初步）**；不需要立即處置；不影響正式網站。〔PR #17 收尾補充〕這是初步分類，**不是完整的不可達證明**：
+  - `node-gyp` 的下載來源可以由環境變數 `NODEJS_ORG_MIRROR` 或 npm 設定 `disturl`／`dist-url`／`tarball` 改變（`node-gyp/lib/process-release.js`、`configure.js`）；`re2` 也接受 `RE2_DOWNLOAD_MIRROR` 等環境變數。開發機或 CI 若設定了這些值，解開的 tar 檔可能來自其他來源。
+  - 因此不能只說「需要上游來源被入侵才會觸發」；風險取決於開發機與 CI 的環境設定與網路。目前 `ci.yml` 沒有設定這些變數（M6-06 再核對開發機與 CI）。
+  - `firebase-tools` 的 App Hosting 建立路徑、`node-gyp` 的安裝與後備編譯路徑、下載來源與環境變數、CI 與開發機、供應鏈風險，都保留到 M6-06 重新分析。
 - 修補候選：修補版是 `tar` 8.x（最新 8.1.2），但 `firebase-tools` 與 `node-gyp` 都宣告 `^7`，**沒有範圍內的修補**；npm 標示 `fixAvailable: true`，但實際上需要跨大版本（overrides），等同 grpc-js 的方案 B（L3），目前不採用。M6-06 再查 `firebase-tools`／`node-gyp` 是否改用 tar 8。
 
 ### 7.2 `@firebase/rules-unit-testing` 6.0.0

@@ -16,7 +16,7 @@
 - **allowlist upsert 修正**（PR #8，L3，已合併 `main` `83d3196`）：M3（PR #6）發現的 Emulator 內部錯誤；allowlist update 規則改寫三元運算子，行為不變（§6、§7）。
 - **M4 班級、課表與日曆**（PR #12，L3）：**已合併**，merge commit `7c6012f`（2026-12-02；Final Reviewed Head `39d2685`，ChatGPT 四輪 L3 獨立審查 → APPROVED（現行啟用功能）；合併的 Head `b7f58ef`＝`39d2685`＋只改文件的收尾 commit，負責人確認後重新授權；`main` push CI run 46795663006 三個 job 通過）。紀錄：`docs/reviews/PR12-review-1.md`～`PR12-review-4.md`、`PR12-final.md`。負責人決策 D-53～D-56（§3.1）。**延後**：REV-039 與 REV-036-R4-C3 併入 DATA-HOL-115（DEFERRED — OWNER ACCEPTED — DATA ENABLEMENT GATE，未修正、未關閉）；國定假日批次匯入維持停用，老師逐日加入例外日。
 - **M5 名冊與匯入**（PR #15，L3，D-57）：**已合併**，merge commit `01aaa44`（2026-12-03 由負責人合併；Final Reviewed Head `fe7652b`，ChatGPT 三輪 L3 獨立審查：`43ceff9` REQUEST CHANGES → `616df21` REQUEST CHANGES → `fe7652b` APPROVED；負責人 2026-12-03 條件式授權；合併內容與審查時的 CI merge `e94d320` tree 相同；`main` push CI run 47043970353 三個 job 通過）。紀錄：`docs/reviews/PR15-review-1.md`、`PR15-review-2.md`、`PR15-final.md`。REV-044～REV-049（含 R2）CLOSED；REV-050、D-65、MEASURE-30 系列 ACCEPTED；**D-62 跨班同時寫入學號＝RESIDUAL RISK — OWNER ACCEPTED**；D-65 Unicode 組合字元的轉換順序＝NON-BLOCKING FOLLOW-UP。負責人決策 D-57～D-65（§3.1）；套件 `read-excel-file` 9.3.17（MIT）。
-- **W1-A 進度**：M0～M5 已合併（6/7）；PR #16（M5 收尾、M6 前置計畫）已合併 `8d3a11b`。**M6-01（規格覆蓋與基線盤點，L1）**：PR #17，第 1 輪 L1 審查 REQUEST CHANGES（REV-051～REV-054，已修正，待第 2 輪複驗）；負責人 2026-12-04 定案 G-1～G-10（D-66～D-75），D-70、D-71 採方案 A；**G-6 PARTIAL**（未驗證項目待負責人手動確認）；**M6-02～M6-06 尚未授權**。W1-A 完成後建議先做**正式環境演練**（Q-09：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B（開工 Gate：D-64）。Q-18、Q-21、Q-06 邊做邊討論。
+- **W1-A 進度**：M0～M5 已合併（6/7）；PR #16（M5 收尾、M6 前置計畫）已合併 `8d3a11b`。**M6-01（規格覆蓋與基線盤點，L1）已合併**：PR #17 `5d5660d`（兩輪 L1 審查，第 2 輪 APPROVED；負責人 2026-12-05 授權；`main` CI 47540156152 通過；紀錄 `docs/reviews/PR17-review-1.md`、`PR17-final.md`）。負責人定案 D-66～D-77（D-70、D-71 方案 A；D-76 iPad 方案 B 只規劃；D-77 Gate B 另行授權）。**G-6 PARTIAL／GATE B BLOCKED**（`docs/reviews/G6-governance-checklist.md`）；**M6-02～M6-06 尚未授權**。W1-A 完成後建議先做**正式環境演練**（Q-09：Spark 專案＋虛構資料，驗證模擬環境無法確認的行為，含 D-52 的跨分頁登出），再開始 W1-B（開工 Gate：D-64）。Q-18、Q-21、Q-06 邊做邊討論。
 
 ## 2. 文件地圖
 
@@ -110,6 +110,8 @@
 | D-73 | **iPad 實機是 W1-A RC 必要條件**（G-8）；Playwright 模擬不能取代；環境未具備時 NOT RUN／BLOCKED，不得自行部署正式 Firebase | 同上 |
 | D-74 | **名冊成本只做評估**（G-9）：不授權反正規化、全域索引、跨批次持久快取、新資料模型、強一致鎖或弱化 D-44／D-65 | M6-01-baseline §5 |
 | D-75 | **教師操作說明**（G-10）：儲存庫中的獨立文件，M6-06 撰寫；不新增站內說明頁 | M6-01-baseline §8 |
+| D-76 | **iPad 實機環境採方案 B（只規劃）**（2026-12-05，PR #17 最終指令）：優先規劃獨立 Firebase 測試專案；**不授權**建立 Firebase／Google Cloud 專案、啟用 Authentication 或 OAuth、開啟 Firestore、部署 Hosting／Pages、修改程式或安全設定、開啟付費方案、使用真實資料。D-73 維持（NOT RUN／BLOCKED） | `docs/plans/M6-test-project-plan.md` |
+| D-77 | **PR #17 合併與 Gate B 採方案 A**（2026-12-05）：文件先合併；Gate B 須待 G-6 必要核對完成，或剩餘事項由負責人明確重新定案，再另行取得正式開工授權；沒有預先授權 | `docs/reviews/PR17-final.md` §6 |
 
 審查暫用編號對照（PR #6）：C-1＝D-45、C-2＝D-46、C-3＝D-47、C-4＝D-48、C-5＝D-49、C-6＝D-50、C-7＝D-51、R-01＝D-52。
 | D-10 | **部署模式 A、B 都支援，外校優先 B**：負責人與同校同事共用負責人的專案（A）；外校朋友各自建立 Firebase 專案自架（B） | ARCHITECTURE §10 |
@@ -149,7 +151,7 @@
 | M3 ✅ PR #6（`8430cf6`） | 登入與帳號：A1–A4、帳號列、登出與換帳號清除、E1–E3、P4 送出結果元件（ver.Next `web/app.js` 只參考邏輯，未取得原始碼；依 SPEC §4.3、DESIGN §4 重寫） | L3 | 第 1、2、12、13、15 項；＋**§4.1 Gate：REV-021、REV-013-R3** |
 | M4 ✅ PR #12（`7c6012f`） | 使用者名單、我的班級（含今天的課）、建班、班級設定、節次與日曆設定、課表與調課 | L3 | 第 3、4、6、7 項；＋**§4.1 Gate：REV-011、REV-012** |
 | M5 ✅ PR #15（`01aaa44`） | 名冊與匯入（Excel／CSV／貼上） | L3（D-57） | 第 5 項；＋**§4.1 Gate：REV-010** |
-| M6 🔍 M6-01 進行中 | W1-A 整合與發布準備（Integration & Release Readiness）：規格覆蓋、完整教師操作旅程、安全與異常整合驗收、Spark 成本、介面與相容性、Release Candidate 與 Q-09 演練準備（`docs/plans/M6-pre-implementation.md`）。不新增業務模組；**實作尚未授權** | 原列 L2；負責人 2026-12-03 指令建議整體以 L3 規劃（待確認） | 全部；結果分「已通過／未執行／只經人工檢視」 |
+| M6 🔍 M6-01 ✅ PR #17（`5d5660d`）；Gate B 未授權 | W1-A 整合與發布準備（Integration & Release Readiness）：規格覆蓋、完整教師操作旅程、安全與異常整合驗收、Spark 成本、介面與相容性、Release Candidate 與 Q-09 演練準備（`docs/plans/M6-pre-implementation.md`）。不新增業務模組；**實作尚未授權** | 原列 L2；**D-67（2026-12-04）定案**：整體 L3，各工作包依 D-67 分級 | 全部；結果分「已通過／未執行／只經人工檢視」 |
 
 W1-B（作業）在 W1-A 完成後接續（**開工 Gate：D-64「恢復在籍」已提供**）：M7 Rules＋資料層、M8 日曆與批改時間、M9 作業清單與登記（含自動轉缺交）、M10 學生紀錄與總覽、M11 E2E。W1-C（點名與請假）接續：M12 Rules＋資料層、M13 請假紀錄（導師班）、M14 今日點名（導師班）、M15 節次點名（科任班）、M16 統計與匯出、M17 E2E。
 
@@ -580,3 +582,5 @@ PR #4 最終審查要求補上 `runCommandTransaction` catch 區塊防護（`doc
 | 2026-12-04 | Claude | PR #16 合併（`8d3a11b`，main CI 47241655771 通過）；G-6 唯讀核對；M6-01 文件（需求追蹤矩陣、相依安全基線、整合測試規格、裝置相容性準備、歷史規格修正） |
 | 2026-12-04 | ChatGPT → 負責人 → Claude | PR #17 第 1 輪 L1 審查 REQUEST CHANGES（REV-051～REV-054）；負責人確認 D-71 方案 A、D-70 方案 A（A＋D 分階段）、iPad 只做安全可行性評估 |
 | 2026-12-04 | Claude | PR #17 第 1 輪修正（只改文件）：G-6 改記 PARTIAL 與負責人手動清單；IT 規格與矩陣狀態分欄；iPad 可行性評估（A1、A2、B）；完整 audit 與 tar 分析；`docs/reviews/PR17-review-1.md` |
+| 2026-12-05 | ChatGPT → 負責人 → Claude | PR #17 第 2 輪 L1 複驗 APPROVED；負責人條件式授權合併；D-76（iPad 方案 B 只規劃）、D-77（Gate B 待 G-6 後另行授權） |
+| 2026-12-05 | Claude | PR #17 合併（`5d5660d`，main CI 47540156152 通過）；收尾文件：`PR17-final.md`、`G6-governance-checklist.md`、`M6-test-project-plan.md`（只改文件，PR） |
