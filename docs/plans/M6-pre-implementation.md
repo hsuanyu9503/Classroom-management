@@ -7,7 +7,8 @@
 > - 風險：M6 整體 L3；M6-01 L1、M6-02 L2（與 M6-03 合併送審 L3）、M6-03 L3、M6-04 L2、M6-05 L2、M6-06 L1～L2（D-67）。
 > - 五個階段性 PR：Gate A＝M6-01；Gate B＝M6-02＋M6-03（L3）、M6-04（L2）、M6-05（L2）；Gate C＝M6-06。
 > - G-5 相依漏洞提前到 M6-01 初步分析（D-70）；G-6 治理改為暫時維持公開、停用 Pages、加上 CI 必要檢查（D-71）；G-8 iPad 實機列為 RC 必要條件（D-73）。
-> - **M6-01 已授權並開工**（2026-12-04）；〔PR #17 第 1 輪更正〕G-6 只有部分完成（D-71 決策 CONFIRMED；Pages 停用、CI ruleset 有證據；Environments、連接器、歷史內容 UNVERIFIED），因此**不宣告完整的 START GATE PASS**（`docs/plans/M6-01-baseline.md` §3）；**M6-02～M6-06 尚未授權**。
+> - **M6-01 已依條件式授權開始文件工作**（2026-12-04；〔PR #17 收尾更正〕原寫「已授權並開工」，實際是負責人方案 A 的條件式授權，開工 Gate 中的 G-6 仍是 PARTIAL）；〔PR #17 第 1 輪更正〕G-6 只有部分完成（D-71 決策 CONFIRMED；Pages 停用、CI ruleset 有證據；Environments、連接器、歷史內容 UNVERIFIED），因此**不宣告完整的 START GATE PASS**（`docs/plans/M6-01-baseline.md` §3）；**M6-02～M6-06 尚未授權**。
+> - **PR #17 合併（2026-12-05，`5d5660d`）**：M6-01 文件審查通過；D-76 iPad 方案 B 只規劃（`docs/plans/M6-test-project-plan.md`）；D-77 Gate B 須待 G-6 核對完成或負責人重新定案後另行授權；**目前 G-6 PARTIAL／GATE B BLOCKED**。
 > - **PR #17 第 1 輪（2026-12-04）**：D-71、D-70 採方案 A（D-70＝A＋D 分階段，不是風險接受）；iPad 只做安全可行性評估（不修改程式）。
 > 依據：負責人 2026-12-03「PR #15 M5 最終核准、正式合併與 M6 開工前置指令」；SPEC §5、§6；HANDOFF §3、§4、§4.1、§6；DESIGN §6。
 > 基線：`main` `01aaa44`（M0～M5 已合併；CI run 47043970353 通過）。
