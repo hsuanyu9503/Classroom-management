@@ -4,6 +4,8 @@
 
 ## 1. 目前狀態
 
+- **本儲存庫已停止開發（2026-12-07，D-78）**：專案改在私人儲存庫 `hsuanyu9503/Classroom-management-Next` 繼續；後續狀態以新儲存庫的 HANDOFF 為準。本檔案保留 2026-12-05 的狀態。說明見 `docs/ARCHIVED.md`。
+
 - 儲存庫 `hsuanyu9503/Classroom-management`：M0（PR #1）、D-33～D-35 文件（PR #3）、M1 Rules（PR #2）、M2 資料存取層（PR #4）、D-43／D-44 文件（PR #5）、變異 M3 回歸測試（PR #7）、allowlist upsert 修正（PR #8）、**M3 登入與帳號（PR #6）**都已合併；M3 合併 commit `8430cf6`（Final Reviewed Head `95b3e62`，ChatGPT 三輪獨立審查 APPROVED，負責人 2026-12-01 授權；`main` push CI run 46650012664 三個 job 通過）。M3 的負責人決策：D-45～D-52（§3.1）。
 - 收斂了三個來源（§5）的功能、規格與驗證結果，改為「Google 登入＋Firebase」的單一儲存庫架構（`docs/ARCHITECTURE.md` §1）。
 - 已決定採用 Firebase Spark，寫入改為 Rules 驗證（§3.1）。

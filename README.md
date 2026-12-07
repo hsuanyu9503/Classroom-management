@@ -1,5 +1,7 @@
 # Classroom Management（Classroom Manager 新版）
 
+> **本儲存庫已停止開發（2026-12-07）**：專案改在私人儲存庫 `hsuanyu9503/Classroom-management-Next` 繼續（只帶本儲存庫 `main` `5d5660d` 的內容，不帶歷史）。本儲存庫保留作為審查紀錄的來源；說明見 `docs/ARCHIVED.md`。
+
 教師用的班級管理網站：Google 帳號登入、資料存在 Firebase，依班級權限顯示與操作。
 
 > **開發中**：M0 骨架、M1 Firestore Rules＋虛構測資已完成；M2 資料存取層開發中。開發期間只用虛構測資、只連 Firebase Emulator（`demo-classroom-management`），不部署。
